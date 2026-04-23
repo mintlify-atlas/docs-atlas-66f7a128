@@ -1,0 +1,343 @@
+---
+title: 'Reports API: export orders, assets, PDVs, and users'
+description: 'Export operational data for orders, assets, PDVs, and users as JSON or CSV. Manage in-app notifications for all authenticated users.'
+---
+
+The Sistema Gestión TI reporting API gives Admin TI users a single set of endpoints to export operational data across orders, assets, points of sale, and users. Each report endpoint supports both JSON and CSV output. Notification endpoints are available to all authenticated users and let each user read and dismiss their own alerts.
+
+<Note>
+  All four report endpoints (`/api/reportes/*`) require the **Admin TI** role. Requests from Arquitecto or Técnico de Campo will be rejected with `403 Forbidden`. Notification endpoints (`/api/notificaciones`) are accessible to every authenticated role.
+</Note>
+
+## Report types
+
+<CardGroup cols={2}>
+  <Card title="Orders report" icon="file-invoice" href="/api/reportes#get-apireportespedidos">
+    Export pedidos with advanced filters: date range, technician, PDV, and status. Includes approval decisions and delivery record links.
+  </Card>
+  <Card title="Assets report" icon="server" href="/api/reportes#get-apireportesactivos">
+    Full asset inventory showing initial and current responsible technicians and PDV location for every active asset.
+  </Card>
+  <Card title="PDVs report" icon="store" href="/api/reportes#get-apireportespdvs">
+    Points-of-sale summary with order totals and completion counts per location.
+  </Card>
+  <Card title="Users report" icon="users" href="/api/reportes#get-apireportesusuarios">
+    System user roster with role, status, and last-access timestamp for every registered account.
+  </Card>
+</CardGroup>
+
+---
+
+## GET /api/reportes/pedidos
+
+Returns a list of orders matching the supplied filters. When `formato=csv`, the response is a downloadable file instead of JSON.
+
+### Query parameters
+
+| Parameter   | Type                   | Required | Description                                    |
+|-------------|------------------------|----------|------------------------------------------------|
+| `desde`     | string (date)          | No       | Start date — inclusive lower bound on `created_at` |
+| `hasta`     | string (date)          | No       | End date — inclusive upper bound on `created_at`   |
+| `tecnicoId` | integer                | No       | Filter by the ID of the requesting technician  |
+| `estado`    | string                 | No       | Filter by order status name (e.g. `FINALIZADO`) |
+| `pdvId`     | integer                | No       | Filter by point-of-sale ID                     |
+| `formato`   | `"json"` \| `"csv"`    | No       | Output format. Defaults to `json`              |
+
+<ParamField query="desde" type="string">
+  Inclusive start date for the `created_at` filter. ISO 8601 date format: `YYYY-MM-DD`.
+</ParamField>
+
+<ParamField query="hasta" type="string">
+  Inclusive end date for the `created_at` filter. ISO 8601 date format: `YYYY-MM-DD`.
+</ParamField>
+
+<ParamField query="tecnicoId" type="integer">
+  Numeric ID of the technician who submitted the order.
+</ParamField>
+
+<ParamField query="estado" type="string">
+  Exact status name from `cat_estados_pedido` (e.g. `PENDIENTE`, `APROBADO`, `FINALIZADO`).
+</ParamField>
+
+<ParamField query="pdvId" type="integer">
+  Numeric ID of the point of sale associated with the order.
+</ParamField>
+
+<ParamField query="formato" type="string" default="json">
+  Set to `csv` to receive a downloadable file named `reporte_pedidos_<timestamp>.csv`.
+</ParamField>
+
+### JSON response fields
+
+<ResponseField name="id" type="integer" required>
+  Order ID.
+</ResponseField>
+
+<ResponseField name="producto" type="string" required>
+  Name of the requested product.
+</ResponseField>
+
+<ResponseField name="cantidad" type="integer" required>
+  Quantity requested.
+</ResponseField>
+
+<ResponseField name="tecnico" type="string" required>
+  Full name of the technician who submitted the order.
+</ResponseField>
+
+<ResponseField name="pdv" type="string" required>
+  Name of the point of sale.
+</ResponseField>
+
+<ResponseField name="estado" type="string" required>
+  Current order status.
+</ResponseField>
+
+<ResponseField name="decision_arquitecto" type="string">
+  Architect's review decision (e.g. `APROBADO`, `RECHAZADO`). Null if not yet reviewed.
+</ResponseField>
+
+<ResponseField name="decision_admin" type="string">
+  Admin TI approval decision. Null if not yet processed.
+</ResponseField>
+
+<ResponseField name="codigo_activo" type="string">
+  Asset code assigned upon approval. Null if no asset has been linked.
+</ResponseField>
+
+<ResponseField name="aprobador_admin" type="string">
+  Full name of the Admin TI user who approved the order.
+</ResponseField>
+
+<ResponseField name="enlace_acta" type="string">
+  URL of the delivery record file (`acta_entrega`). Null if not yet uploaded.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp of when the order was created.
+</ResponseField>
+
+### Download as CSV
+
+```bash
+curl -X GET "https://api.example.com/api/reportes/pedidos?desde=2026-01-01&hasta=2026-03-31&formato=csv" \
+  -H "Authorization: Bearer <token>" \
+  --output reporte_pedidos.csv
+```
+
+The CSV file contains the same columns in the same order as the JSON response. Values containing commas or quotes are properly escaped.
+
+---
+
+## GET /api/reportes/activos
+
+Returns the full asset inventory. No filter parameters are available beyond output format.
+
+<ParamField query="formato" type="string" default="json">
+  Set to `csv` to receive a downloadable file named `reporte_activos_<timestamp>.csv`.
+</ParamField>
+
+### JSON response fields
+
+<ResponseField name="id" type="integer" required>
+  Asset ID.
+</ResponseField>
+
+<ResponseField name="codigo" type="string" required>
+  Unique asset code.
+</ResponseField>
+
+<ResponseField name="descripcion" type="string" required>
+  Human-readable description of the asset.
+</ResponseField>
+
+<ResponseField name="responsable_inicial" type="string" required>
+  Full name of the technician originally assigned at asset creation.
+</ResponseField>
+
+<ResponseField name="responsable_actual" type="string" required>
+  Full name of the technician currently responsible for the asset.
+</ResponseField>
+
+<ResponseField name="pdv_ubicacion" type="string" required>
+  Name of the point of sale where the asset is currently located.
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  ISO 8601 timestamp of when the asset was registered.
+</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/reportes/activos?formato=csv" \
+  -H "Authorization: Bearer <token>" \
+  --output reporte_activos.csv
+```
+
+---
+
+## GET /api/reportes/pdvs
+
+Returns a summary of all points of sale, including aggregated order counts.
+
+<ParamField query="formato" type="string" default="json">
+  Set to `csv` to receive a downloadable file named `reporte_pdvs_<timestamp>.csv`.
+</ParamField>
+
+### JSON response fields
+
+<ResponseField name="id" type="integer" required>
+  PDV ID.
+</ResponseField>
+
+<ResponseField name="nombre" type="string" required>
+  PDV name.
+</ResponseField>
+
+<ResponseField name="direccion" type="string" required>
+  Physical address.
+</ResponseField>
+
+<ResponseField name="estado" type="string" required>
+  Current operational status from `cat_estados_pdv`.
+</ResponseField>
+
+<ResponseField name="total_pedidos" type="integer" required>
+  Total number of orders associated with this PDV.
+</ResponseField>
+
+<ResponseField name="pedidos_finalizados" type="integer" required>
+  Number of orders with status `FINALIZADO`.
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  ISO 8601 timestamp of when the PDV was registered.
+</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/reportes/pdvs?formato=csv" \
+  -H "Authorization: Bearer <token>" \
+  --output reporte_pdvs.csv
+```
+
+---
+
+## GET /api/reportes/usuarios
+
+Returns all system users with their role, status, and last-access information.
+
+<ParamField query="formato" type="string" default="json">
+  Set to `csv` to receive a downloadable file named `reporte_usuarios_<timestamp>.csv`.
+</ParamField>
+
+### JSON response fields
+
+<ResponseField name="id" type="integer" required>
+  User ID.
+</ResponseField>
+
+<ResponseField name="nombre" type="string" required>
+  First name.
+</ResponseField>
+
+<ResponseField name="apellido" type="string" required>
+  Last name.
+</ResponseField>
+
+<ResponseField name="email" type="string" required>
+  Email address.
+</ResponseField>
+
+<ResponseField name="rol" type="string" required>
+  Assigned role name (e.g. `Admin TI`, `Arquitecto`, `Técnico de Campo`).
+</ResponseField>
+
+<ResponseField name="estado" type="string" required>
+  Account status from `cat_estados_usuario`.
+</ResponseField>
+
+<ResponseField name="ultimo_acceso" type="string">
+  ISO 8601 timestamp of the user's most recent login. Null if the user has never logged in.
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  ISO 8601 timestamp of account creation.
+</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/reportes/usuarios?formato=csv" \
+  -H "Authorization: Bearer <token>" \
+  --output reporte_usuarios.csv
+```
+
+---
+
+## Notifications
+
+Notification endpoints are available to all authenticated users regardless of role. Each user can only read and mark their own notifications.
+
+### GET /api/notificaciones
+
+Returns the list of notifications for the currently authenticated user, ordered from newest to oldest.
+
+<ParamField query="soloNoLeidas" type="boolean" default="false">
+  When `true`, only returns notifications where `leido` is `false`.
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="id" type="integer" required>
+  Notification ID.
+</ResponseField>
+
+<ResponseField name="mensaje" type="string" required>
+  Human-readable notification message.
+</ResponseField>
+
+<ResponseField name="tipo" type="string" required>
+  Notification type name from `cat_tipos_notificacion`. Describes the event category (e.g. order submitted, order approved).
+</ResponseField>
+
+<ResponseField name="leido" type="boolean" required>
+  Whether the user has marked this notification as read.
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  ISO 8601 timestamp of when the notification was generated.
+</ResponseField>
+
+<ResponseField name="pedido_id" type="integer">
+  ID of the related order, if the notification is associated with a pedido. Null otherwise.
+</ResponseField>
+
+```bash
+# Fetch only unread notifications
+curl -X GET "https://api.example.com/api/notificaciones?soloNoLeidas=true" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PATCH /api/notificaciones/:id/leer
+
+Marks a single notification as read (`leido = true`). The endpoint silently ignores the request if the specified notification belongs to a different user — it only updates records owned by the authenticated user.
+
+<ParamField path="id" type="integer" required>
+  ID of the notification to mark as read.
+</ParamField>
+
+#### Response
+
+```json
+{
+  "message": "Notificación marcada como leída."
+}
+```
+
+```bash
+curl -X PATCH "https://api.example.com/api/notificaciones/42/leer" \
+  -H "Authorization: Bearer <token>"
+```
+
+<Tip>
+  Poll `GET /api/notificaciones?soloNoLeidas=true` to display an unread badge count in the UI, then call `PATCH /api/notificaciones/:id/leer` when the user opens a specific notification.
+</Tip>

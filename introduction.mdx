@@ -1,0 +1,77 @@
+---
+title: "Sistema Gestión TI: IT management for field teams"
+description: "Sistema Gestión TI centralizes equipment requests, asset tracking, incident reporting, and PDV management for IT technicians, architects, and admins."
+---
+
+Sistema Gestión TI is a full-stack IT management platform built for organizations that deploy field technicians across multiple sales points (PDVs). It provides a structured workflow for purchase requests, IT asset tracking, incident management, and reporting — all controlled through role-based access.
+
+<CardGroup cols={2}>
+  <Card title="Backend quickstart" icon="server" href="/quickstart-backend">
+    Set up the Express + TypeORM backend connected to SQL Server in minutes
+  </Card>
+  <Card title="Frontend quickstart" icon="browser" href="/quickstart-frontend">
+    Run the React + Vite frontend and connect it to your backend
+  </Card>
+  <Card title="Roles & permissions" icon="shield-check" href="/roles/overview">
+    Understand the three-role model: Admin TI, Arquitecto, and Técnico de Campo
+  </Card>
+  <Card title="API reference" icon="code" href="/api/auth">
+    Explore the full REST API with authentication, resources, and examples
+  </Card>
+</CardGroup>
+
+## What you can do with Sistema Gestión TI
+
+Sistema Gestión TI covers the full lifecycle of IT operations for distributed field teams:
+
+<CardGroup cols={2}>
+  <Card title="Purchase requests" icon="cart-shopping" href="/features/pedidos">
+    Technicians submit equipment requests that flow through a two-stage approval process involving the Arquitecto and Admin TI
+  </Card>
+  <Card title="PDV management" icon="location-dot" href="/features/pdvs">
+    Monitor sales points, update their status (green/yellow/red), and track incidents with photo evidence
+  </Card>
+  <Card title="Asset tracking" icon="box-archive" href="/features/activos">
+    Track IT assets assigned to technicians and PDVs, with a full immutable reassignment history
+  </Card>
+  <Card title="User management" icon="users" href="/features/usuarios">
+    Create and manage technicians, architects, and admins — including relief/stand-by technician assignments
+  </Card>
+  <Card title="Reports" icon="chart-bar" href="/features/reportes">
+    Export filterable reports for orders, assets, PDVs, and users in JSON or CSV format
+  </Card>
+  <Card title="Authentication" icon="key" href="/features/authentication">
+    JWT-based login with optional LDAP/Active Directory integration for enterprise environments
+  </Card>
+</CardGroup>
+
+## How the system works
+
+<Steps>
+  <Step title="Log in">
+    Users authenticate with their `@farmcorp.com.ec` email and password (or via LDAP/Active Directory). The system returns a JWT token used for all subsequent API calls.
+  </Step>
+  <Step title="Manage your PDVs">
+    Technicians see their assigned sales points. They can update PDV status and report incidents with descriptions, IP addresses, and photo evidence.
+  </Step>
+  <Step title="Submit purchase requests">
+    Technicians create requests for equipment from the product catalog. The request flows through review by their Arquitecto, then final approval by Admin TI.
+  </Step>
+  <Step title="Track assets and generate reports">
+    Admin TI monitors all IT assets and their assignments. Reports can be exported as CSV for external analysis.
+  </Step>
+</Steps>
+
+## Role overview
+
+Sistema Gestión TI has three roles, each with a distinct scope of access:
+
+| Role | Scope |
+|------|-------|
+| **Técnico de Campo** | Manages their own PDVs, submits purchase requests, finalizes deliveries |
+| **Arquitecto** | Reviews requests from their assigned technicians, monitors PDV status |
+| **Admin TI** | Full access: approves requests, manages assets, users, catalog, and reports |
+
+<Tip>
+  See [Roles & Permissions](/roles/overview) for a complete breakdown of what each role can access and do.
+</Tip>

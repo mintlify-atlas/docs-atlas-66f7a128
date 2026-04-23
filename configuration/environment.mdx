@@ -1,0 +1,107 @@
+---
+title: "Environment variables reference for Sistema Gestión TI"
+description: "Complete reference for every .env variable the backend reads at startup, including database, JWT, mail, server, and LDAP settings."
+---
+
+The backend reads its entire configuration from environment variables at startup. Copy `.env.example` to `.env` and fill in each value before running the server. Missing required variables will prevent the process from starting.
+
+## Full .env.example
+
+```env
+# ── Base de Datos SQL Server ──────────────────────────────────
+DB_HOST=localhost
+DB_PORT=1433
+DB_USERNAME=sa
+DB_PASSWORD=TuPassword123!
+DB_NAME=SistemaGestionTI
+DB_ENCRYPT=false
+DB_TRUST_SERVER_CERTIFICATE=true
+
+# ── JWT ───────────────────────────────────────────────────────
+JWT_SECRET=cambia_este_secreto_en_produccion_min32chars
+JWT_EXPIRES_IN=8h
+
+# ── Servidor ──────────────────────────────────────────────────
+PORT=3000
+NODE_ENV=development
+
+# ── Correo (Nodemailer) ───────────────────────────────────────
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_USER=tu_correo@gmail.com
+MAIL_PASS=tu_app_password
+MAIL_FROM=Sistema GestionTI <tu_correo@gmail.com>
+MAIL_COMPRAS=compras@corporacionfc.com
+
+# ── LDAP / ACTIVE DIRECTORY ───────────────────────────────────
+LDAP_URL=ldap://tu-servidor-ad.farmcorp.com:389
+LDAP_BASE_OU=OU=Usuarios,DC=farmcorp,DC=local
+LDAP_SERVICE_DN=CN=SVC_Sistema,OU=ServiceAccounts,DC=farmcorp,DC=local
+LDAP_SERVICE_PASS=TuContraseñaSegura123!
+```
+
+## Variable reference
+
+### Database
+
+| Variable | Type | Default | Required |
+|---|---|---|---|
+| `DB_HOST` | string | `localhost` | Yes |
+| `DB_PORT` | number | `1433` | Yes |
+| `DB_USERNAME` | string | `sa` | Yes |
+| `DB_PASSWORD` | string | — | Yes |
+| `DB_NAME` | string | `SistemaGestionTI` | Yes |
+| `DB_ENCRYPT` | boolean | `false` | No |
+| `DB_TRUST_SERVER_CERTIFICATE` | boolean | `true` | No |
+
+<Note>
+  Set `DB_TRUST_SERVER_CERTIFICATE=true` when your SQL Server uses a self-signed certificate (common in local and development environments). In production with a valid CA-signed certificate, set it to `false`.
+</Note>
+
+### JWT
+
+| Variable | Type | Default | Required |
+|---|---|---|---|
+| `JWT_SECRET` | string | — | Yes |
+| `JWT_EXPIRES_IN` | string | `8h` | No |
+
+<Warning>
+  `JWT_SECRET` must be at least 32 characters long and must be changed from the example value before deploying to production. Anyone with access to this secret can forge valid tokens.
+</Warning>
+
+`JWT_EXPIRES_IN` accepts any value supported by the [ms](https://github.com/vercel/ms) library — for example `8h`, `1d`, or `30m`.
+
+### Server
+
+| Variable | Type | Default | Required |
+|---|---|---|---|
+| `PORT` | number | `3000` | No |
+| `NODE_ENV` | `development` \| `production` | `development` | No |
+
+### Mail
+
+The backend uses [Nodemailer](https://nodemailer.com) to send notifications. All six variables are required for the mail subsystem to function.
+
+| Variable | Type | Default | Required |
+|---|---|---|---|
+| `MAIL_HOST` | string | `smtp.gmail.com` | Yes |
+| `MAIL_PORT` | number | `587` | Yes |
+| `MAIL_USER` | string | — | Yes |
+| `MAIL_PASS` | string | — | Yes |
+| `MAIL_FROM` | string | — | Yes |
+| `MAIL_COMPRAS` | string | — | Yes |
+
+`MAIL_FROM` accepts a display-name format: `Sistema GestionTI <user@example.com>`.
+
+`MAIL_COMPRAS` is the recipient address for purchase-related notifications sent to the procurement team.
+
+### LDAP / Active Directory
+
+| Variable | Type | Default | Required |
+|---|---|---|---|
+| `LDAP_URL` | string | — | Conditional |
+| `LDAP_BASE_OU` | string | — | Conditional |
+| `LDAP_SERVICE_DN` | string | — | Conditional |
+| `LDAP_SERVICE_PASS` | string | — | Conditional |
+
+These variables are required when `USE_LDAP_AUTH=true`. See [LDAP configuration](/configuration/ldap) for setup details, DN format examples, and how to switch between plain LDAP and LDAPS.

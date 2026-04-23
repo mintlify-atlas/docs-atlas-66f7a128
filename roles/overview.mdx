@@ -1,0 +1,186 @@
+---
+title: 'Roles & permissions: Admin TI, Arquitecto, and Técnico'
+description: 'A complete breakdown of the three system roles — Técnico de Campo, Arquitecto, and Admin TI — and the modules, actions, and data each role can access.'
+---
+
+Sistema Gestión TI enforces a three-role model. Every authenticated user belongs to exactly one role, and that role determines which modules they can see in the sidebar and which API actions they can take. Roles are assigned at account creation and can only be changed by an **Admin TI**. All user accounts must use a `@farmcorp.com.ec` email address.
+
+<CardGroup cols={3}>
+  <Card title="Técnico de Campo" icon="helmet-safety">
+    The field technician. Manages their own PDVs and those they cover during relief assignments, submits purchase requests, reports incidents, and signs off on deliveries.
+  </Card>
+  <Card title="Arquitecto" icon="sitemap">
+    The team lead. Reviews and approves or rejects purchase requests from their assigned technicians before they reach Admin TI. Monitors team PDV status.
+  </Card>
+  <Card title="Admin TI" icon="shield-halved">
+    Full system access. The final approval authority for all purchase requests. Manages users, IT assets, the product catalog, module permissions, and all reports.
+  </Card>
+</CardGroup>
+
+## Role details
+
+<Tabs>
+  <Tab title="Técnico de Campo">
+    **Role ID:** `3`
+
+    A Técnico de Campo interacts with the system through their own PDVs and purchase requests. Their data scope is always limited to resources they are directly assigned to.
+
+    ### PDVs
+
+    - Views their own assigned PDVs.
+    - Also views PDVs of technicians they are actively covering as a relief technician (when a relevo is `ACTIVO`).
+    - Can update the status of any PDV they can see (`VERDE`, `AMARILLO`, `ROJO`).
+    - Reports incidents on their PDVs, including a description, IP address of the affected device, and a photo upload (JPG, PNG, or WEBP, up to 5 MB).
+
+    ### Purchase requests (pedidos)
+
+    - Creates purchase requests against their assigned PDVs. Products must exist in the active catalog.
+    - Can submit multiple products in a single request using `POST /api/pedidos/crear-multiple`.
+    - The maximum number of active requests (in `PENDIENTE` or `EN_REVISION` state combined) is **3**.
+    - Requests can only be submitted on working days (*días hábiles*), validated server-side.
+    - Finalizes a request once it has been delivered: uploads the signed delivery document (`archivoUrl`) to move the pedido to `FINALIZADO`.
+
+    ### Stand-by (relevo)
+
+    - Can activate and deactivate stand-by mode for their own account using `POST /api/usuarios/relevo/activar` and `POST /api/usuarios/relevo/desactivar`.
+
+    ### Visible modules
+
+    `dashboard` · `pdvs` · `pedidos`
+  </Tab>
+
+  <Tab title="Arquitecto">
+    **Role ID:** `2`
+
+    An Arquitecto supervises a team of technicians. They are the first approval stage in the purchase request workflow and maintain visibility into all PDVs assigned to their team.
+
+    ### PDVs
+
+    - Views all PDVs assigned to their technicians (technicians whose `arquitecto_id` matches the Arquitecto's user ID).
+    - Can update the status of any PDV they can see.
+
+    ### Purchase requests (pedidos)
+
+    - Sees all pending requests submitted by their technicians.
+    - Approves or rejects a request at the `REVISION_ARQUITECTO` stage using `POST /api/pedidos/:id/aprobar`.
+    - Can only act on requests from their own technicians — the use case enforces this at the data layer.
+    - Rejection requires a reason (`motivoRechazo`) of at least 10 characters.
+
+    ### Team management
+
+    - Retrieves the list of their assigned technicians via `GET /api/usuarios/mis-tecnicos`.
+
+    ### Stand-by (relevo)
+
+    - Can activate and deactivate stand-by mode for their own account.
+
+    ### Visible modules
+
+    `dashboard` · `pdvs` · `pedidos`
+  </Tab>
+
+  <Tab title="Admin TI">
+    **Role ID:** `1`
+
+    The Admin TI has unrestricted access to every module and every record in the system. They are the final authority on purchase request approvals and the only role that can create and modify users, assets, and the product catalog.
+
+    ### PDVs
+
+    - Views all PDVs in the system regardless of technician assignment.
+    - Can update the status of any PDV.
+
+    ### Purchase requests (pedidos)
+
+    - Sees every purchase request across all technicians and Arquitectos.
+    - Provides final approval at the `APROBACION_ADMIN` stage. Approval **requires** a `codigoActivo` (IT asset code).
+    - Advances approved requests through the post-approval lifecycle: `APROBADO` → `COMPRANDO` → `ENTREGADO` (with a `fechaEntrega`).
+    - Can reject a request at the admin stage with a reason of at least 10 characters.
+
+    ### Assets (activos)
+
+    - Lists and filters all IT assets by technician, PDV, or asset code.
+    - Views the full, immutable reassignment history (`historial_activos`) for each asset.
+    - Reassigns assets to a different technician and/or PDV via `POST /api/activos/:id/reasignar`.
+
+    ### Users (usuarios)
+
+    - Creates new users. All emails must be `@farmcorp.com.ec`.
+    - Edits user roles, assigned Arquitecto, and PDV assignments.
+    - Activates or deactivates user accounts.
+    - Assigns a relief technician (Técnico B) to cover a stand-by request.
+
+    ### Configurations
+
+    - Manages the product catalog: adds, reactivates, activates, and deactivates products.
+    - Configures module visibility per role via `PUT /api/configuraciones/permisos-modulos`.
+
+    ### Reports
+
+    - Exports reports in JSON or CSV for pedidos, activos, PDVs, and usuarios, with advanced filters (date range, technician, PDV, status).
+
+    ### Stand-by (relevo)
+
+    - Can activate and deactivate stand-by mode for their own account.
+
+    ### Visible modules
+
+    `dashboard` · `pdvs` · `pedidos` · `activos` · `usuarios` · `configuracion` · `reportes`
+  </Tab>
+</Tabs>
+
+## Module access comparison
+
+The table below shows which modules each role can access by default. An **Admin TI** can adjust module visibility per role at any time using `PUT /api/configuraciones/permisos-modulos`.
+
+| Module | Técnico de Campo | Arquitecto | Admin TI |
+|---|---|---|---|
+| Dashboard | ✅ | ✅ | ✅ |
+| PDVs | ✅ | ✅ | ✅ |
+| Pedidos | ✅ | ✅ | ✅ |
+| Activos | ❌ | ❌ | ✅ |
+| Usuarios | ❌ | ❌ | ✅ |
+| Configuración | ❌ | ❌ | ✅ |
+| Reportes | ❌ | ❌ | ✅ |
+
+## Action permissions
+
+| Action | Técnico de Campo | Arquitecto | Admin TI |
+|---|---|---|---|
+| View own PDVs | ✅ | — | — |
+| View team PDVs | — | ✅ | — |
+| View all PDVs | — | — | ✅ |
+| View relief PDVs | ✅ | — | — |
+| Update PDV status | ✅ | ✅ | ✅ |
+| Report incident | ✅ | — | — |
+| Create pedido | ✅ | — | — |
+| First-stage approval (Arquitecto) | — | ✅ | — |
+| Final approval (Admin TI + asset code) | — | — | ✅ |
+| Advance to COMPRANDO / ENTREGADO | — | — | ✅ |
+| Finalize pedido (upload signed doc) | ✅ | — | — |
+| View own technicians | — | ✅ | — |
+| Create / edit / deactivate users | — | — | ✅ |
+| Manage asset assignments | — | — | ✅ |
+| Manage product catalog | — | — | ✅ |
+| Configure module permissions | — | — | ✅ |
+| Access reports | — | — | ✅ |
+| Activate stand-by | ✅ | ✅ | ✅ |
+
+## Module visibility configuration
+
+Admin TI can override the default module visibility for any role using the configuraciones endpoint. Changes take effect immediately and persist in the `config_permisos_modulo` table.
+
+```http
+PUT /api/configuraciones/permisos-modulos
+Authorization: Bearer <admin-token>
+Content-Type: application/json
+
+{
+  "permissions": [
+    { "rolId": 2, "moduloKey": "reportes", "visible": true }
+  ]
+}
+```
+
+<Note>
+  Changing module visibility controls what appears in the sidebar navigation but does not grant or revoke the underlying API-level permissions. A role without the `reportes` module in their sidebar still cannot call `/api/reportes/*` endpoints — those endpoints enforce `requireRole('Admin TI')` independently.
+</Note>

@@ -1,0 +1,223 @@
+---
+title: 'Configurations API: Products and Module Permissions'
+description: 'Manage the product catalog and control which system modules are visible per role. Catalog tables are auto-created on first request if absent.'
+---
+
+The Sistema Gestión TI configurations API covers two concerns: the product catalog used when submitting orders, and the per-role module visibility settings that control what each role can see in the application sidebar. All endpoints require a valid session token. Write operations are restricted to the Admin TI role.
+
+<Note>
+  Both the `catalogo_productos` and `config_permisos_modulo` database tables are created automatically the first time their respective endpoints are called, so no manual migration step is needed for a fresh database.
+</Note>
+
+---
+
+## Product catalog
+
+The product catalog is a list of named items that technicians select when creating orders. Products can be deactivated rather than deleted; posting an existing inactive product name reactivates it instead of returning an error.
+
+### GET /api/configuraciones/productos
+
+Returns products from the catalog. All authenticated users can call this endpoint.
+
+<ParamField query="q" type="string">
+  Partial name filter. Matches any product whose `nombre` contains this string (case-insensitive).
+</ParamField>
+
+<ParamField query="soloActivos" type="boolean" default="true">
+  When `true` (default), only active products are returned. Pass `false` to include deactivated products.
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="id" type="integer" required>
+  Product ID.
+</ResponseField>
+
+<ResponseField name="nombre" type="string" required>
+  Product name.
+</ResponseField>
+
+<ResponseField name="activo" type="boolean" required>
+  Whether the product is currently active in the catalog.
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  ISO 8601 timestamp of when the product was first added.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string" required>
+  ISO 8601 timestamp of the most recent status or name change.
+</ResponseField>
+
+```bash
+# List active products whose name contains "cable"
+curl -X GET "https://api.example.com/api/configuraciones/productos?q=cable" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### POST /api/configuraciones/productos
+
+Adds a new product to the catalog. Requires the **Admin TI** role.
+
+If a product with the same name already exists and is **active**, the endpoint returns `409 Conflict`. If it exists but is **inactive**, the product is reactivated and `201 Created` is returned — no duplicate entry is inserted.
+
+<ParamField body="nombre" type="string" required>
+  Product name. Minimum 2 characters. Trimmed and compared case-insensitively against existing names.
+</ParamField>
+
+#### Responses
+
+| Status | Body                                          | Condition                                 |
+|--------|-----------------------------------------------|-------------------------------------------|
+| `201`  | `{ id, message: "Producto agregado..." }`     | New product created                       |
+| `201`  | `{ id, message: "Producto reactivado..." }`   | Inactive product with same name reactivated |
+| `400`  | `{ errors: [...] }`                           | Validation failed (`nombre` too short)    |
+| `409`  | `{ message: "Ese producto ya existe..." }`    | Active product with same name exists      |
+
+```bash
+curl -X POST "https://api.example.com/api/configuraciones/productos" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "nombre": "Switch 24 puertos" }'
+```
+
+---
+
+### PATCH /api/configuraciones/productos/:id/estado
+
+Activates or deactivates a product by ID. Requires the **Admin TI** role.
+
+<ParamField path="id" type="integer" required>
+  Numeric ID of the product to update.
+</ParamField>
+
+<ParamField body="activo" type="boolean" required>
+  Pass `true` to activate or `false` to deactivate the product.
+</ParamField>
+
+#### Response
+
+```json
+{ "message": "Producto desactivado correctamente." }
+```
+
+```bash
+# Deactivate product with ID 7
+curl -X PATCH "https://api.example.com/api/configuraciones/productos/7/estado" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "activo": false }'
+```
+
+---
+
+## Module permissions
+
+Module permissions control which navigation sections are visible to each role. The system ships with a set of defaults that are seeded automatically on first use.
+
+### Default module access
+
+| Module          | Admin TI | Arquitecto | Técnico de Campo |
+|-----------------|----------|------------|------------------|
+| `dashboard`     | Yes      | Yes        | Yes              |
+| `pdvs`          | Yes      | Yes        | Yes              |
+| `pedidos`       | Yes      | Yes        | Yes              |
+| `activos`       | Yes      | No         | No               |
+| `usuarios`      | Yes      | No         | No               |
+| `configuracion` | Yes      | No         | No               |
+| `reportes`      | Yes      | No         | No               |
+
+### GET /api/configuraciones/permisos-modulos
+
+Returns all roles, the full list of available modules, and the current permission matrix. All authenticated users can call this endpoint.
+
+#### Response fields
+
+<ResponseField name="roles" type="object[]" required>
+  <Expandable title="properties">
+    <ResponseField name="id" type="integer" required>
+      Role ID from `cat_roles`.
+    </ResponseField>
+    <ResponseField name="nombre" type="string" required>
+      Role name (e.g. `Admin TI`, `Arquitecto`, `Técnico de Campo`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="modules" type="object[]" required>
+  <Expandable title="properties">
+    <ResponseField name="key" type="string" required>
+      Module key used as the identifier in permissions (e.g. `dashboard`, `reportes`).
+    </ResponseField>
+    <ResponseField name="label" type="string" required>
+      Human-readable module label for display in the UI.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="permissions" type="object[]" required>
+  <Expandable title="properties">
+    <ResponseField name="rolId" type="integer" required>
+      ID of the role this permission applies to.
+    </ResponseField>
+    <ResponseField name="moduloKey" type="string" required>
+      Key of the module this permission applies to.
+    </ResponseField>
+    <ResponseField name="visible" type="boolean" required>
+      Whether the module is visible to this role.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/configuraciones/permisos-modulos" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PUT /api/configuraciones/permisos-modulos
+
+Updates module visibility for one or more role–module combinations. Requires the **Admin TI** role.
+
+<Warning>
+  This endpoint uses a MERGE (upsert) operation. Every `{ rolId, moduloKey, visible }` entry in the payload overwrites the existing permission for that combination. To avoid unintentionally revoking access, always send the complete set of permissions for all roles and modules — fetch the current state with `GET /api/configuraciones/permisos-modulos` first, modify the entries you need to change, and then PUT the full array.
+</Warning>
+
+<ParamField body="permissions" type="object[]" required>
+  Array of permission objects. Must contain at least one entry.
+
+  Each object requires:
+  - `rolId` (integer) — role ID from `cat_roles`
+  - `moduloKey` (string) — one of: `dashboard`, `pdvs`, `pedidos`, `activos`, `usuarios`, `configuracion`, `reportes`
+  - `visible` (boolean) — `true` to show the module, `false` to hide it
+</ParamField>
+
+#### Response
+
+```json
+{ "message": "Permisos de módulos actualizados correctamente." }
+```
+
+| Status | Condition                                                    |
+|--------|--------------------------------------------------------------|
+| `200`  | Permissions updated successfully                            |
+| `400`  | Empty `permissions` array, or an entry has an invalid `rolId` or unknown `moduloKey` |
+
+```bash
+# Grant Arquitecto access to the activos module
+curl -X PUT "https://api.example.com/api/configuraciones/permisos-modulos" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "permissions": [
+      { "rolId": 2, "moduloKey": "activos", "visible": true }
+    ]
+  }'
+```
+
+<Tip>
+  The `GET` response returns `roles` and `modules` alongside the current `permissions` array. Use that response to build the full payload for `PUT`, changing only the entries you want to update.
+</Tip>

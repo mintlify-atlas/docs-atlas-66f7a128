@@ -1,0 +1,101 @@
+---
+title: 'Activos: tracking, filtering, and reassigning IT assets'
+description: 'Manage IT assets assigned to technicians and PDVs, reassign them with a documented reason, and audit the full immutable reassignment history.'
+---
+
+Activos are the physical IT assets (computers, monitors, peripherals, and other equipment) assigned to technicians at specific PDVs. Admin TI is solely responsible for viewing, managing, and reassigning these assets. Every reassignment is recorded in an immutable history, giving you a complete audit trail from the moment an asset enters the system.
+
+## Access control
+
+Only **Admin TI** can access the assets module. Technicians and Arquitectos do not have visibility into the assets list.
+
+## Asset data model
+
+Each asset carries the following fields:
+
+| Field | Description |
+|-------|-------------|
+| `codigo` | Unique asset code assigned at registration |
+| `descripcion` | Human-readable description of the equipment |
+| `responsable_inicial` | The technician assigned when the asset was first registered — **this never changes** |
+| `responsable_actual` | The technician currently responsible for the asset |
+| `pdv_actual` | The PDV where the asset is currently located |
+
+<Note>
+  `responsable_inicial` is set once at creation and is never modified by reassignment. It serves as a permanent record of who first received the asset.
+</Note>
+
+## Listing and filtering assets
+
+```bash
+curl "https://api.example.com/api/activos?tecnicoId=42&pdvId=7" \
+  -H "Authorization: Bearer <token>"
+```
+
+Available query filters:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `tecnicoId` | integer | Filter by current responsible technician |
+| `pdvId` | integer | Filter by current PDV location |
+| `codigo` | string | Partial match on the asset code |
+
+## Reassigning an asset
+
+<Steps>
+  <Step title="Identify the asset and the destination">
+    Look up the asset by its ID or filter by `codigo`. Note the ID of the technician who will take ownership and the ID of the PDV where the asset will be placed.
+  </Step>
+  <Step title="Submit the reassignment">
+    POST to `/api/activos/:id/reasignar` with the new technician, new PDV, and a written reason for the change.
+
+    ```bash
+    curl -X POST https://api.example.com/api/activos/15/reasignar \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "nuevoTecnicoId": 38,
+        "nuevoPdvId": 12,
+        "motivo": "Transferencia por cierre temporal del PDV Quito Norte y apertura del PDV Quito Sur"
+      }'
+    ```
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `nuevoTecnicoId` | integer | Yes | ID of the technician taking ownership |
+    | `nuevoPdvId` | integer | Yes | ID of the destination PDV |
+    | `motivo` | string | Yes | Reason for the reassignment |
+  </Step>
+  <Step title="Verify the history">
+    Retrieve the asset detail to confirm the reassignment was recorded and that the history entry is present.
+
+    ```bash
+    curl https://api.example.com/api/activos/15 \
+      -H "Authorization: Bearer <token>"
+    ```
+
+    The response includes a `historial` array listing every reassignment with the admin who made it, the previous technician and PDV, the new technician and PDV, and the date and reason.
+  </Step>
+</Steps>
+
+## Immutable history
+
+Reassignment records in `historial_activos` are **append-only**. No entry can be deleted or modified after it is written. This guarantees a trustworthy audit trail for compliance and internal reviews. Each history entry captures:
+
+- Date of reassignment
+- Admin who performed the action
+- Previous and new responsible technicians
+- Previous and new PDV locations
+- Written reason for the change
+
+<Warning>
+  There is no undo operation for reassignments. If an asset is reassigned incorrectly, you must submit a second reassignment to correct it — both entries will remain in the history.
+</Warning>
+
+## API summary
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/activos` | List all assets with optional filters |
+| `GET` | `/api/activos/:id` | Get asset detail and full reassignment history |
+| `POST` | `/api/activos/:id/reasignar` | Reassign asset to a new technician and PDV |

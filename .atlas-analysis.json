@@ -1,0 +1,126 @@
+{
+  "projectType": "saas",
+  "projectName": "Sistema Gestión TI",
+  "projectDescription": "A full-stack IT management platform for field technicians, architects, and IT admins to handle sales points, equipment requests, asset tracking, and incident reporting.",
+  "theme": "luma",
+  "primaryColor": "#2563EB",
+  "lightColor": "#EFF6FF",
+  "darkColor": "#1E3A8A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart-backend",
+              "quickstart-frontend"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/authentication",
+              "features/pdvs",
+              "features/pedidos",
+              "features/activos",
+              "features/usuarios",
+              "features/reportes"
+            ]
+          },
+          {
+            "group": "Roles & Permissions",
+            "pages": [
+              "roles/overview",
+              "roles/approval-workflow"
+            ]
+          },
+          {
+            "group": "Configuration & Deployment",
+            "pages": [
+              "configuration/environment",
+              "configuration/database",
+              "configuration/ldap"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": [
+              "api/auth"
+            ]
+          },
+          {
+            "group": "Resources",
+            "pages": [
+              "api/usuarios",
+              "api/pdvs",
+              "api/pedidos",
+              "api/activos",
+              "api/reportes",
+              "api/configuraciones"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Role-based access control with three roles: Admin TI, Arquitecto, and Técnico de Campo",
+    "Multi-step purchase request approval workflow (Técnico → Arquitecto → Admin TI)",
+    "IT asset tracking with full reassignment history",
+    "Sales point (PDV) management with incident reporting and status tracking",
+    "LDAP/Active Directory integration for enterprise authentication",
+    "Stand-by/relief technician system for coverage management",
+    "Exportable reports in JSON and CSV formats",
+    "Product catalog management for purchase requests",
+    "In-app notifications system",
+    "Domain-Driven Design (DDD) architecture with TypeORM and SQL Server"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/login",
+    "GET /api/auth/me",
+    "GET /api/auth/ldap/status",
+    "GET /api/usuarios",
+    "POST /api/usuarios",
+    "PATCH /api/usuarios/:id",
+    "PATCH /api/usuarios/:id/estado",
+    "GET /api/usuarios/mis-tecnicos",
+    "POST /api/usuarios/relevo/activar",
+    "POST /api/usuarios/relevo/desactivar",
+    "PATCH /api/usuarios/relevo/:id/asignar",
+    "GET /api/pdvs",
+    "GET /api/pdvs/:id",
+    "PATCH /api/pdvs/:id/estado",
+    "GET /api/pdvs/:pdvId/incidencias",
+    "POST /api/pdvs/:pdvId/incidencias",
+    "PATCH /api/pdvs/:pdvId/incidencias/:id/estado",
+    "POST /api/pdvs/incidencias/upload",
+    "GET /api/pedidos",
+    "POST /api/pedidos",
+    "POST /api/pedidos/crear-multiple",
+    "GET /api/pedidos/:id",
+    "POST /api/pedidos/:id/aprobar",
+    "PATCH /api/pedidos/:id/estado",
+    "GET /api/activos",
+    "GET /api/activos/:id",
+    "POST /api/activos/:id/reasignar",
+    "GET /api/reportes/pedidos",
+    "GET /api/reportes/activos",
+    "GET /api/reportes/pdvs",
+    "GET /api/reportes/usuarios",
+    "GET /api/notificaciones",
+    "PATCH /api/notificaciones/:id/leer",
+    "GET /api/configuraciones/productos",
+    "POST /api/configuraciones/productos",
+    "PATCH /api/configuraciones/productos/:id/estado",
+    "GET /api/configuraciones/permisos-modulos",
+    "PUT /api/configuraciones/permisos-modulos"
+  ]
+}

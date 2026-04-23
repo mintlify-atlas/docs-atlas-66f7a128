@@ -1,0 +1,89 @@
+---
+title: "Frontend quickstart: React + Vite + Tailwind CSS setup"
+description: "Install the Sistema Gestión TI frontend, connect it to a running backend via the Vite dev proxy, and reach the login screen in a few commands."
+---
+
+The frontend is a React 19 application built with Vite, TypeScript, and Tailwind CSS. It uses React Router for client-side navigation, Zustand for state management, and Axios to communicate with the backend API. During development, Vite proxies all `/api` requests to the backend so you don't need to configure CORS manually.
+
+<Note>
+  The backend must be running before you start the frontend. The frontend has no fallback data source — all content is fetched from the API.
+</Note>
+
+<Steps>
+  <Step title="Check prerequisites">
+    Make sure the following are in place before continuing:
+
+    - **Node.js >= 18** — check with `node --version`
+    - **Backend running** at `http://localhost:3000` — follow the [backend quickstart](/quickstart-backend) first
+  </Step>
+
+  <Step title="Install dependencies">
+    From the `frontend-gestion-ti/` directory, install all packages:
+
+    <CodeGroup>
+      ```bash npm
+      npm install
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Start the development server">
+    Start the Vite dev server:
+
+    ```bash
+    npm run dev
+    ```
+
+    Vite starts on port **5173** by default. Open `http://localhost:5173` in your browser — you will be redirected to `/login`.
+
+    All requests to `/api/*` are automatically proxied to `http://localhost:3000` by the Vite dev server, so no additional configuration is needed during local development.
+  </Step>
+
+  <Step title="Log in">
+    The login page accepts an email address and password validated against your Active Directory (LDAP) server.
+
+    - **Email** — must use the `@farmcorp.com.ec` domain (e.g. `juan.perez@farmcorp.com.ec`)
+    - **Password** — your Active Directory credentials
+
+    <Warning>
+      Login only works with `@farmcorp.com.ec` email addresses. The system authenticates through LDAP/Active Directory — there is no local password database. Make sure the backend's LDAP variables are correctly configured.
+    </Warning>
+
+    After a successful login, the app stores a JWT token in `localStorage` under `auth-storage` and redirects you to `/dashboard`. The token is automatically attached to every subsequent API request.
+
+    <Note>
+      Accounts are locked for 15 minutes after 5 consecutive failed login attempts.
+    </Note>
+  </Step>
+</Steps>
+
+## Application routes
+
+React Router manages client-side navigation. The main pages available after login are:
+
+| Route | Description |
+|-------|-------------|
+| `/login` | Authentication page |
+| `/dashboard` | Overview and summary for the current user |
+| `/pdvs` | Sales points list with status and incident management |
+| `/pedidos` | Purchase requests and approval workflow |
+| `/activos` | IT asset inventory and reassignment history |
+| `/usuarios` | User management (Admin TI only) |
+| `/configuracion/productos` | Product catalog configuration (Admin TI only) |
+| `/reportes` | Filterable reports exportable as CSV |
+
+Access to each route is enforced both in the UI and at the API level based on the user's role.
+
+## Build for production
+
+Compile the TypeScript sources and bundle the app with Vite:
+
+```bash
+npm run build
+```
+
+The output is written to `dist/`. Serve it with any static file host or reverse proxy. In production, configure your web server to forward `/api/*` requests to the backend instead of relying on the Vite proxy.
+
+<Tip>
+  Use `npm run preview` to serve the production build locally with Vite's built-in preview server and verify the bundle before deploying.
+</Tip>

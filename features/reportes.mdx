@@ -1,0 +1,94 @@
+---
+title: 'Reportes: exporting and filtering operational data'
+description: 'Generate and download reports on purchase requests, IT assets, sales points, and users — with flexible filters and CSV export for spreadsheet analysis.'
+---
+
+The reports module gives Admin TI a consolidated view of operational data across the entire system. Every report can be returned as JSON for programmatic use or downloaded as a CSV file for spreadsheet analysis. Reports are restricted to the **Admin TI** role — no other role can access these endpoints.
+
+## Available reports
+
+<CardGroup cols={2}>
+  <Card title="Pedidos" icon="file-invoice" href="/api/reportes#get-apireportespedidos">
+    All purchase requests with technician names, PDV names, approval decisions, assigned asset codes, and links to signed delivery documents. Supports date range, technician, state, and PDV filters.
+  </Card>
+  <Card title="Activos" icon="server" href="/api/reportes#get-apireportesactivos">
+    All IT assets with their initial and current responsible technicians, current PDV location, and registration date. Useful for inventory audits.
+  </Card>
+  <Card title="PDVs" icon="store" href="/api/reportes#get-apireportespdvs">
+    All sales points with their current status, total number of purchase requests, and count of finalized requests. Helps identify high-activity or problematic locations.
+  </Card>
+  <Card title="Usuarios" icon="users" href="/api/reportes#get-apireportesusuarios">
+    All user accounts with their role, current state (`ACTIVO`/`INACTIVO`), last access timestamp, and registration date.
+  </Card>
+</CardGroup>
+
+## CSV export
+
+Append `?formato=csv` to any report endpoint to receive a downloadable CSV file instead of JSON. The `Content-Disposition` header in the response names the file automatically (e.g., `reporte_pedidos_1714000000.csv`).
+
+```bash
+curl "https://api.example.com/api/reportes/pedidos?formato=csv" \
+  -H "Authorization: Bearer <token>" \
+  -o pedidos-report.csv
+```
+
+## Report endpoints and filters
+
+### Pedidos report
+
+`GET /api/reportes/pedidos`
+
+Returns full purchase request data including technician, PDV, both approval decisions, the asset code, the admin who approved it, and the URL of the signed delivery document.
+
+| Filter | Type | Description |
+|--------|------|-------------|
+| `desde` | date (`YYYY-MM-DD`) | Include requests created on or after this date |
+| `hasta` | date (`YYYY-MM-DD`) | Include requests created on or before this date |
+| `tecnicoId` | integer | Restrict to a specific technician |
+| `estado` | string | Filter by pedido state (e.g., `FINALIZADO`, `RECHAZADO`) |
+| `pdvId` | integer | Restrict to requests from a specific PDV |
+| `formato` | `csv` | Download as a CSV file |
+
+```bash
+curl "https://api.example.com/api/reportes/pedidos?desde=2024-01-01&hasta=2024-03-31&estado=FINALIZADO" \
+  -H "Authorization: Bearer <token>"
+```
+
+### Activos report
+
+`GET /api/reportes/activos`
+
+Returns the full asset inventory. No filters are available beyond `formato=csv`.
+
+| Filter | Type | Description |
+|--------|------|-------------|
+| `formato` | `csv` | Download as a CSV file |
+
+### PDVs report
+
+`GET /api/reportes/pdvs`
+
+Returns each PDV with its status, total pedidos count, and count of finalized pedidos. No filters are available beyond `formato=csv`.
+
+| Filter | Type | Description |
+|--------|------|-------------|
+| `formato` | `csv` | Download as a CSV file |
+
+### Usuarios report
+
+`GET /api/reportes/usuarios`
+
+Returns all user accounts. No filters are available beyond `formato=csv`.
+
+| Filter | Type | Description |
+|--------|------|-------------|
+| `formato` | `csv` | Download as a CSV file |
+
+## API summary
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/reportes/pedidos` | Purchase requests report (with filters) |
+| `GET` | `/api/reportes/activos` | IT assets inventory report |
+| `GET` | `/api/reportes/pdvs` | Sales points activity report |
+| `GET` | `/api/reportes/usuarios` | User accounts report |

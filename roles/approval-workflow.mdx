@@ -1,0 +1,233 @@
+---
+title: 'Purchase request approval workflow: pedido lifecycle'
+description: 'Step-by-step guide to every state transition in the pedido lifecycle, who triggers each step, and the business rules that govern the process.'
+---
+
+A *pedido* (purchase request) moves through a fixed sequence of states from the moment a Técnico de Campo submits it until they upload the signed delivery document. The workflow involves two approval stages — one performed by the Arquitecto and one by Admin TI — before the physical asset is purchased and delivered. This page documents every state, every transition, and every validation rule enforced by the server.
+
+## State transition overview
+
+```
+[Técnico]          PENDIENTE
+                       │
+                       ▼
+[Arquitecto]  ──── EN_REVISION ──── RECHAZADO (Arquitecto)
+                       │
+                       ▼
+[Admin TI]    ──── APROBADO ──────── RECHAZADO (Admin TI)
+                       │
+                       ▼
+[Admin TI]         COMPRANDO
+                       │
+                       ▼
+[Admin TI]         ENTREGADO
+                       │
+                       ▼
+[Técnico]          FINALIZADO
+```
+
+| From state | To state | Who acts | Endpoint |
+|---|---|---|---|
+| *(none)* | `PENDIENTE` | Técnico de Campo | `POST /api/pedidos` |
+| `PENDIENTE` | `EN_REVISION` | Arquitecto (approve) | `POST /api/pedidos/:id/aprobar` |
+| `PENDIENTE` | `RECHAZADO` | Arquitecto (reject) | `POST /api/pedidos/:id/aprobar` |
+| `EN_REVISION` | `APROBADO` | Admin TI (approve) | `POST /api/pedidos/:id/aprobar` |
+| `EN_REVISION` | `RECHAZADO` | Admin TI (reject) | `POST /api/pedidos/:id/aprobar` |
+| `APROBADO` | `COMPRANDO` | Admin TI | `PATCH /api/pedidos/:id/estado` |
+| `COMPRANDO` | `ENTREGADO` | Admin TI | `PATCH /api/pedidos/:id/estado` |
+| `ENTREGADO` | `FINALIZADO` | Técnico de Campo | `PATCH /api/pedidos/:id/estado` |
+
+## Step-by-step workflow
+
+<Steps>
+  <Step title="Técnico creates the request (PENDIENTE)">
+    The Técnico de Campo submits a purchase request for a product in the active catalog. The pedido is created in `PENDIENTE` state.
+
+    ```http
+    POST /api/pedidos
+    Authorization: Bearer <tecnico-token>
+    Content-Type: application/json
+
+    {
+      "pdvId": 12,
+      "producto": "Switch Cisco 24 puertos",
+      "cantidad": 1,
+      "justificacion": "El switch actual presentó fallo en 8 puertos causando pérdida de conectividad en el PDV."
+    }
+    ```
+
+    To submit multiple products in one call, use `POST /api/pedidos/crear-multiple` with an `items` array. Each item requires its own `producto`, `cantidad`, and `justificacion`.
+
+    <Warning>
+      Requests can only be submitted on **working days** (*días hábiles*). The server validates the current date and rejects submissions on non-working days with HTTP 400.
+    </Warning>
+
+    <Warning>
+      A Técnico de Campo may have a maximum of **3 active requests** at any time. Active means in `PENDIENTE` or `EN_REVISION` state. Attempting a fourth submission returns HTTP 400.
+    </Warning>
+
+    <Note>
+      The `justificacion` field requires at least 20 characters. The `producto` value must exactly match an active entry in the catalog (`catalogo_productos`). The comparison is case-insensitive and ignores leading/trailing whitespace.
+    </Note>
+  </Step>
+
+  <Step title="Arquitecto reviews the request (EN_REVISION or RECHAZADO)">
+    The Arquitecto responsible for the technician reviews the request and submits a decision of `APROBADO` or `RECHAZADO`. Approving advances the pedido to `EN_REVISION`.
+
+    ```http
+    POST /api/pedidos/42/aprobar
+    Authorization: Bearer <arquitecto-token>
+    Content-Type: application/json
+
+    {
+      "decision": "APROBADO"
+    }
+    ```
+
+    To reject, set `decision` to `RECHAZADO` and include a reason:
+
+    ```http
+    POST /api/pedidos/42/aprobar
+    Authorization: Bearer <arquitecto-token>
+    Content-Type: application/json
+
+    {
+      "decision": "RECHAZADO",
+      "motivoRechazo": "La justificación no especifica el impacto operativo del fallo."
+    }
+    ```
+
+    <Warning>
+      An Arquitecto can only act on requests submitted by **their own technicians** (users whose `arquitecto_id` matches the Arquitecto's ID). Attempting to approve a request from a technician on a different team returns an error.
+    </Warning>
+
+    <Note>
+      When `decision` is `RECHAZADO`, the `motivoRechazo` field is required and must be **at least 10 characters** long. Shorter reasons are rejected with HTTP 400.
+    </Note>
+  </Step>
+
+  <Step title="Admin TI gives final approval (APROBADO or RECHAZADO)">
+    With the pedido in `EN_REVISION`, Admin TI performs the final review. Approving the request **requires** a `codigoActivo` — the code of the IT asset being procured.
+
+    ```http
+    POST /api/pedidos/42/aprobar
+    Authorization: Bearer <admin-token>
+    Content-Type: application/json
+
+    {
+      "decision": "APROBADO",
+      "codigoActivo": "SW-2024-087"
+    }
+    ```
+
+    Admin TI can also reject at this stage. The same 10-character minimum applies to `motivoRechazo`.
+
+    <Note>
+      The `codigoActivo` is stored in `aprobaciones_pedido` under the `APROBACION_ADMIN` stage and appears in all downstream reports. It links the purchase request to the physical asset in the `activos` table.
+    </Note>
+  </Step>
+
+  <Step title="Admin TI marks the request as being purchased (COMPRANDO)">
+    Once the asset is ordered, Admin TI advances the pedido to `COMPRANDO` to signal the procurement is in progress.
+
+    ```http
+    PATCH /api/pedidos/42/estado
+    Authorization: Bearer <admin-token>
+    Content-Type: application/json
+
+    {
+      "estado": "COMPRANDO"
+    }
+    ```
+
+    <Note>
+      Only Admin TI can trigger the `COMPRANDO` and `ENTREGADO` transitions. The endpoint returns HTTP 403 if a Técnico attempts either of these.
+    </Note>
+  </Step>
+
+  <Step title="Admin TI marks the asset as delivered (ENTREGADO)">
+    When the physical asset is delivered to the technician, Admin TI records the delivery date.
+
+    ```http
+    PATCH /api/pedidos/42/estado
+    Authorization: Bearer <admin-token>
+    Content-Type: application/json
+
+    {
+      "estado": "ENTREGADO",
+      "fechaEntrega": "2026-04-23T14:30:00.000Z"
+    }
+    ```
+
+    <Note>
+      The `fechaEntrega` field is required when advancing to `ENTREGADO`. It is stored and visible in the pedido detail and reports.
+    </Note>
+  </Step>
+
+  <Step title="Técnico uploads the signed document (FINALIZADO)">
+    The Técnico de Campo confirms receipt by uploading the URL of the signed delivery document (*acta firmada*). This moves the pedido to its terminal state: `FINALIZADO`.
+
+    ```http
+    PATCH /api/pedidos/42/estado
+    Authorization: Bearer <tecnico-token>
+    Content-Type: application/json
+
+    {
+      "estado": "FINALIZADO",
+      "archivoUrl": "https://storage.farmcorp.com.ec/actas/acta-pedido-42-signed.pdf"
+    }
+    ```
+
+    <Warning>
+      The `archivoUrl` field is required to reach `FINALIZADO`. The server rejects the transition if this field is absent or empty.
+    </Warning>
+
+    <Note>
+      Once in `FINALIZADO`, the pedido cannot be advanced further. The `acta_url` is stored in the `actas_entrega` table and is visible in the pedido detail response and the reports export.
+    </Note>
+  </Step>
+</Steps>
+
+## Business rules summary
+
+| Rule | Detail |
+|---|---|
+| Maximum active requests | 3 per technician (`PENDIENTE` + `EN_REVISION` combined) |
+| Submission days | Working days (*días hábiles*) only, validated server-side |
+| Justification minimum length | 20 characters |
+| Arquitecto scope | Can only approve/reject requests from their own technicians |
+| Admin TI approval | Requires `codigoActivo` |
+| Rejection reason | Minimum 10 characters (`motivoRechazo`) |
+| FINALIZADO requirement | `archivoUrl` must be provided |
+| COMPRANDO / ENTREGADO | Admin TI only |
+| FINALIZADO | Técnico de Campo only |
+| Asset history | `historial_activos` is append-only; records cannot be deleted |
+
+## Rejection handling
+
+<Note>
+  A `RECHAZADO` pedido is a terminal state — the workflow ends there. The technician receives a notification and must create a new request if the need persists. The rejection reason (`motivoRechazo`) is stored in `aprobaciones_pedido` and is included in the pedido detail endpoint response.
+</Note>
+
+## Viewing a pedido's history
+
+Every state change is logged. The `GET /api/pedidos/:id` endpoint returns a `historial` array alongside the pedido detail:
+
+```json
+{
+  "pedido_id": 42,
+  "estado": "FINALIZADO",
+  "historial": [
+    { "estado": "PENDIENTE",   "usuario": "Carlos",   "cambiado_por_rol": "Técnico de Campo", "fecha": "..." },
+    { "estado": "EN_REVISION", "usuario": "Marta",    "cambiado_por_rol": "Arquitecto",        "fecha": "..." },
+    { "estado": "APROBADO",    "usuario": "Luis",     "cambiado_por_rol": "Admin TI",          "fecha": "..." },
+    { "estado": "COMPRANDO",   "usuario": "Luis",     "cambiado_por_rol": "Admin TI",          "fecha": "..." },
+    { "estado": "ENTREGADO",   "usuario": "Luis",     "cambiado_por_rol": "Admin TI",          "fecha": "..." },
+    { "estado": "FINALIZADO",  "usuario": "Carlos",   "cambiado_por_rol": "Técnico de Campo", "fecha": "..." }
+  ]
+}
+```
+
+<Tip>
+  The `GET /api/pedidos` list endpoint supports filtering by `estado` query parameter. Admin TI can also use `GET /api/reportes/pedidos` with date range, technician, PDV, and status filters and export results as CSV.
+</Tip>

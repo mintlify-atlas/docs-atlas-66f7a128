@@ -1,0 +1,162 @@
+---
+title: "LDAP and Active Directory setup for authentication"
+description: "Enable LDAP/AD login, configure the service account, choose between plain LDAP and LDAPS, and use the diagnostic endpoints to verify your setup."
+---
+
+Sistema Gestión TI authenticates all users exclusively through LDAP/Active Directory. There is no fallback to local database passwords — the server will refuse to start if the LDAP configuration variables are missing or invalid. When a user logs in, the system validates their credentials against AD, extracts department and group membership from the directory, and then creates or updates their record in the local database.
+
+## How LDAP authentication works
+
+The login flow performs three steps after receiving credentials:
+
+1. **Admin bind** — the backend connects to AD using the service account (`LDAP_SERVICE_DN` / `LDAP_SERVICE_PASS`) to search for the user.
+2. **User lookup** — the backend searches for the user by `sAMAccountName` under `LDAP_BASE_OU` and retrieves their Distinguished Name (DN).
+3. **User bind** — the backend attempts to bind with the user's DN and the password they submitted. A successful bind confirms the credentials are valid.
+
+The resulting JWT token includes `ldapUser` (the `sAMAccountName`) and `department` (extracted from the user's OU path) as additional claims.
+
+## Setting up LDAP
+
+<Steps>
+  <Step title="Configure the LDAP variables">
+    Add the four required LDAP variables to `.env`. Without all four, the backend process will fail at startup. See the [configuration tab below](#plain-ldap-vs-ldaps) for the correct `LDAP_URL` format.
+
+    ```env
+    LDAP_URL=ldap://tu-servidor-ad.farmcorp.com:389
+    LDAP_BASE_OU=OU=Usuarios,DC=farmcorp,DC=local
+    LDAP_SERVICE_DN=CN=SVC_Sistema,OU=ServiceAccounts,DC=farmcorp,DC=local
+    LDAP_SERVICE_PASS=TuContraseñaSegura123!
+    ```
+  </Step>
+
+  <Step title="Start the backend">
+    Run the server. If the LDAP configuration is valid, you will see a startup confirmation in the console. If any variable is missing, the server prints a critical error and exits.
+
+    ```bash
+    npm run dev
+    ```
+
+    A successful boot prints: `✓ LDAP configurado como método de autenticación obligatorio`
+  </Step>
+
+  <Step title="Verify the configuration">
+    Call the status endpoint to confirm LDAP is active:
+
+    ```bash
+    curl http://localhost:3000/api/auth/ldap/status
+    ```
+
+    ```json
+    { "configured": true, "useLdapAuth": true }
+    ```
+
+    If `configured` is `false`, check that all four LDAP variables are present and non-empty in `.env`.
+  </Step>
+</Steps>
+
+<Note>
+  Users do not need to be pre-created in the database. When a user authenticates successfully against Active Directory for the first time, the system automatically creates a record in the `usuarios` table with the default role **Técnico de Campo**. An Admin TI can then update their role and PDV assignment as needed.
+</Note>
+
+## Plain LDAP vs LDAPS
+
+<Tabs>
+  <Tab title="Plain LDAP (port 389)">
+    Suitable for development and internal networks where traffic is already protected at the network layer. Credentials are not encrypted in transit.
+
+    ```env
+    LDAP_URL=ldap://tu-servidor-ad.farmcorp.com:389
+    ```
+  </Tab>
+  <Tab title="LDAPS with TLS (port 636)">
+    Encrypts the entire LDAP session with TLS. Use this in production.
+
+    ```env
+    LDAP_URL=ldaps://tu-servidor-ad.farmcorp.com:636
+    ```
+
+    The LDAP server's TLS certificate must be valid and trusted by the Node.js process. If you are using a private CA, add the CA certificate to `NODE_EXTRA_CA_CERTS`.
+  </Tab>
+</Tabs>
+
+<Warning>
+  Use LDAPS (`ldaps://`, port 636) in production. Plain LDAP transmits passwords in clear text, which exposes credentials on any network segment between the backend server and the AD domain controller.
+</Warning>
+
+## Environment variable reference
+
+| Variable | Format | Example |
+|---|---|---|
+| `LDAP_URL` | `ldap[s]://host:port` | `ldaps://ad.farmcorp.com:636` |
+| `LDAP_BASE_OU` | LDAP DN | `OU=Usuarios,DC=farmcorp,DC=local` |
+| `LDAP_SERVICE_DN` | LDAP DN | `CN=SVC_Sistema,OU=ServiceAccounts,DC=farmcorp,DC=local` |
+| `LDAP_SERVICE_PASS` | string | `TuContraseñaSegura123!` |
+
+**`LDAP_BASE_OU`** is the root OU where user accounts live. The backend searches this OU and all sub-OUs for a match on `sAMAccountName`.
+
+**`LDAP_SERVICE_DN`** is the full Distinguished Name of the service account. This account needs read access to user objects in Active Directory — no write permissions are required.
+
+## Diagnostic endpoints
+
+These endpoints do not require authentication and are useful for verifying your LDAP setup.
+
+### GET /api/auth/ldap/status
+
+Returns whether the backend has valid LDAP configuration and whether LDAP auth mode is active.
+
+```bash
+curl http://localhost:3000/api/auth/ldap/status
+```
+
+```json
+{
+  "configured": true,
+  "useLdapAuth": true
+}
+```
+
+`configured` reflects whether all four LDAP environment variables are present. `useLdapAuth` reflects whether `USE_LDAP_AUTH=true` is set.
+
+### POST /api/auth/ldap/info
+
+Looks up a user in Active Directory by their `sAMAccountName` and returns their directory attributes. This call does **not** authenticate the user — it only reads their AD profile using the service account.
+
+```bash
+curl -X POST http://localhost:3000/api/auth/ldap/info \
+  -H "Content-Type: application/json" \
+  -d '{"username": "jdoe"}'
+```
+
+**Success (200):**
+
+```json
+{
+  "username": "jdoe",
+  "displayName": "Juan Doe",
+  "department": "Soporte Técnico",
+  "email": "jdoe@farmcorp.com",
+  "dn": "CN=Juan Doe,OU=Soporte,OU=Usuarios,DC=farmcorp,DC=local",
+  "groups": [
+    "CN=GRP_Soporte,OU=Grupos,DC=farmcorp,DC=local",
+    "CN=GRP_VPN,OU=Grupos,DC=farmcorp,DC=local"
+  ]
+}
+```
+
+**User not found (404):**
+
+```json
+{ "error": "Usuario no encontrado en el directorio" }
+```
+
+## Troubleshooting
+
+| Error | Likely cause | Fix |
+|---|---|---|
+| `LDAP_URL no configurado` | Variable missing from `.env` | Add `LDAP_URL` to `.env` |
+| `Error en la autenticación administrativa` | Wrong service account credentials | Verify `LDAP_SERVICE_DN` and `LDAP_SERVICE_PASS` |
+| `Usuario no encontrado en el directorio` | Wrong `sAMAccountName` or incorrect `LDAP_BASE_OU` | Confirm the user exists in AD and check the base OU path |
+| `Timeout` | AD server unreachable | Check `LDAP_URL` hostname and that port 389/636 is open |
+| `Usuario no aprovisionado` | User authenticated in AD but not in the database | Create the user in the `usuarios` table with a matching email |
+
+The backend enforces a connection timeout of 10 seconds and an operation timeout of 5 seconds. After 5 consecutive failed login attempts, the account is locked for 15 minutes.

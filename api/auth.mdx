@@ -1,0 +1,246 @@
+---
+title: 'Authentication API: login, /me, and LDAP endpoints'
+description: 'Complete reference for the Sistema Gestión TI auth endpoints: login with account lockout protection, current-user lookup, and LDAP directory integration.'
+---
+
+The authentication API issues JSON Web Tokens used by every protected endpoint in the sistema. All tokens are obtained through the login endpoint and must be passed as a `Bearer` token in the `Authorization` header on subsequent requests. Email addresses are validated against the corporate `@farmcorp.com.ec` domain.
+
+<Note>
+  Every protected endpoint requires the header `Authorization: Bearer <token>`. Obtain a token from `POST /api/auth/login` before calling any endpoint that requires authentication.
+</Note>
+
+---
+
+## Endpoint summary
+
+| Method | Path | Auth required |
+|--------|------|---------------|
+| POST | `/api/auth/login` | No |
+| GET | `/api/auth/me` | Yes |
+| GET | `/api/auth/ldap/status` | No |
+| POST | `/api/auth/ldap/info` | No |
+
+---
+
+## POST /api/auth/login
+
+Authenticates a user with their corporate email and password. On success, returns a signed JWT and basic user information.
+
+<Warning>
+  After **5 consecutive failed login attempts**, the account is locked for **15 minutes**. During this period, all login attempts return `401` with a lockout message regardless of whether the credentials are correct.
+</Warning>
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  Corporate email address. Must be a valid email in the `@farmcorp.com.ec` domain (e.g., `jdoe@farmcorp.com.ec`).
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Account password.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="token" type="string">
+  Signed JWT to include in subsequent requests as `Authorization: Bearer <token>`.
+</ResponseField>
+
+<ResponseField name="usuario" type="object">
+  Authenticated user details.
+  <Expandable title="properties">
+    <ResponseField name="id" type="integer">
+      Unique user identifier.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      First name.
+    </ResponseField>
+    <ResponseField name="apellido" type="string">
+      Last name.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Corporate email address.
+    </ResponseField>
+    <ResponseField name="rol" type="string">
+      Role name (e.g., `Admin TI`, `Arquitecto`, `Técnico de Campo`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Response — 400
+
+Returned when the request body fails validation. The body contains an `errors` array describing each violation.
+
+### Response — 401
+
+Returned for invalid credentials or when the account is locked after repeated failures.
+
+### Example
+
+```bash
+curl -X POST https://api.example.com/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "jdoe@farmcorp.com.ec",
+    "password": "Admin123!"
+  }'
+```
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "usuario": {
+    "id": 42,
+    "nombre": "Juan",
+    "apellido": "Doe",
+    "email": "jdoe@farmcorp.com.ec",
+    "rol": "Técnico de Campo"
+  }
+}
+```
+
+---
+
+## GET /api/auth/me
+
+Returns the profile of the currently authenticated user, including their active PDV (punto de venta) assignment if one exists.
+
+The `pdvId` field is resolved at request time by querying the `asignaciones_pdv` table for an open assignment (where `fecha_fin IS NULL`). If no active assignment exists, `pdvId` is `null`.
+
+### Response — 200
+
+<ResponseField name="id" type="integer">
+  User identifier (from the JWT `sub` claim).
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  First name. For LDAP users, extracted from the `displayName` attribute if not set directly.
+</ResponseField>
+
+<ResponseField name="apellido" type="string">
+  Last name. For LDAP users, the remaining tokens of `displayName` after the first word.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  Corporate email address.
+</ResponseField>
+
+<ResponseField name="rol" type="string">
+  Role name associated with the account.
+</ResponseField>
+
+<ResponseField name="pdvId" type="integer | null">
+  ID of the currently active PDV assignment, or `null` when no assignment is open.
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.example.com/api/auth/me \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+```json
+{
+  "id": 42,
+  "nombre": "Juan",
+  "apellido": "Doe",
+  "email": "jdoe@farmcorp.com.ec",
+  "rol": "Técnico de Campo",
+  "pdvId": 7
+}
+```
+
+---
+
+## GET /api/auth/ldap/status
+
+Returns whether LDAP authentication is configured and enabled for the current deployment. No authentication is required.
+
+### Response — 200
+
+<ResponseField name="configured" type="boolean">
+  Whether the LDAP service has the required environment variables to connect to an Active Directory server.
+</ResponseField>
+
+<ResponseField name="useLdapAuth" type="boolean">
+  Whether LDAP authentication is active. Driven by the `USE_LDAP_AUTH` environment variable.
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.example.com/api/auth/ldap/status
+```
+
+```json
+{
+  "configured": true,
+  "useLdapAuth": true
+}
+```
+
+---
+
+## POST /api/auth/ldap/info
+
+Looks up a user in Active Directory by their `sAMAccountName` and returns directory attributes including department, groups, and distinguished name. No authentication is required.
+
+### Request body
+
+<ParamField body="username" type="string" required>
+  Active Directory `sAMAccountName` (Windows logon name), e.g., `jdoe`. This is not the full email address.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="username" type="string">
+  The `sAMAccountName` that was queried.
+</ResponseField>
+
+<ResponseField name="displayName" type="string">
+  Full display name from Active Directory.
+</ResponseField>
+
+<ResponseField name="department" type="string">
+  Department attribute from the AD record.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  Email address from the AD record.
+</ResponseField>
+
+<ResponseField name="dn" type="string">
+  Distinguished Name (DN) of the AD entry.
+</ResponseField>
+
+<ResponseField name="groups" type="string[]">
+  List of AD group names the user belongs to.
+</ResponseField>
+
+### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| 400 | `username` is empty or the DN could not be extracted |
+| 404 | No matching user found in Active Directory |
+| 500 | LDAP connection or query error |
+
+### Example
+
+```bash
+curl -X POST https://api.example.com/api/auth/ldap/info \
+  -H "Content-Type: application/json" \
+  -d '{"username": "jdoe"}'
+```
+
+```json
+{
+  "username": "jdoe",
+  "displayName": "Juan Doe",
+  "department": "Tecnología",
+  "email": "jdoe@farmcorp.com.ec",
+  "dn": "CN=Juan Doe,OU=Usuarios,DC=farmcorp,DC=com,DC=ec",
+  "groups": ["GRP_TI", "GRP_VPN"]
+}
+```

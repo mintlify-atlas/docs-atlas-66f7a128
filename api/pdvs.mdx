@@ -1,0 +1,267 @@
+---
+title: 'PDV API: manage points of sale and incidents'
+description: 'REST API reference for listing PDVs, updating status, uploading evidence images, and managing incidents tied to each point of sale.'
+---
+
+The PDV (Punto de Venta) API lets authenticated users query and update points of sale and their associated incidents. Visibility is scoped by role: a field technician sees only the PDVs assigned to them (plus any active relief PDVs), an Arquitecto sees their team's PDVs, and an Admin TI sees all. All routes require a valid JWT passed in the `Authorization: Bearer <token>` header.
+
+---
+
+## PDV status values
+
+| Value | Meaning |
+|-------|---------|
+| `VERDE` | Operational — no active incidents |
+| `AMARILLO` | Degraded — minor issue under monitoring |
+| `ROJO` | Critical — active incident; automatically set when a new incident is created |
+
+---
+
+## Endpoints
+
+### GET /api/pdvs
+
+Returns the list of PDVs visible to the authenticated user. Results are filtered by role automatically.
+
+**Role visibility**
+
+| Role | PDVs returned |
+|------|---------------|
+| Técnico de Campo | Own assigned PDVs + PDVs covered under an active relief |
+| Arquitecto | PDVs belonging to their team's technicians |
+| Admin TI | All PDVs in the system |
+
+**Response**
+
+<ResponseField name="[]" type="array">
+  Array of PDV objects.
+  <Expandable title="properties">
+    <ResponseField name="pdv_id" type="integer">Unique PDV identifier.</ResponseField>
+    <ResponseField name="pdv_nombre" type="string">Display name of the point of sale.</ResponseField>
+    <ResponseField name="direccion" type="string">Physical address.</ResponseField>
+    <ResponseField name="estado" type="string">Current status: `VERDE`, `AMARILLO`, or `ROJO`.</ResponseField>
+    <ResponseField name="tecnico_id" type="integer">ID of the currently assigned technician. May be `null` if unassigned.</ResponseField>
+    <ResponseField name="tecnico_nombre" type="string">First name of the assigned technician.</ResponseField>
+    <ResponseField name="tecnico_apellido" type="string">Last name of the assigned technician.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET https://api.example.com/api/pdvs \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /api/pdvs/:id
+
+Returns full detail for a single PDV.
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The PDV's numeric ID.
+</ParamField>
+
+**Response**
+
+<ResponseField name="pdv_id" type="integer">Unique PDV identifier.</ResponseField>
+<ResponseField name="pdv_nombre" type="string">Display name.</ResponseField>
+<ResponseField name="direccion" type="string">Physical address.</ResponseField>
+<ResponseField name="estado" type="string">Current status.</ResponseField>
+<ResponseField name="tecnico_id" type="integer">Assigned technician ID.</ResponseField>
+<ResponseField name="tecnico_nombre" type="string">Technician first name.</ResponseField>
+<ResponseField name="tecnico_apellido" type="string">Technician last name.</ResponseField>
+<ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+<ResponseField name="updated_at" type="string">ISO 8601 timestamp of last update.</ResponseField>
+
+Returns `404` with `{ "message": "PDV no encontrado." }` when the ID does not exist.
+
+```bash
+curl -X GET https://api.example.com/api/pdvs/42 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PATCH /api/pdvs/:id/estado
+
+Updates the operational status of a PDV. Accessible to all authenticated roles.
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The PDV's numeric ID.
+</ParamField>
+
+**Request body**
+
+<ParamField body="estado" type="string" required>
+  New status value. Must be one of `VERDE`, `AMARILLO`, or `ROJO`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+```bash
+curl -X PATCH https://api.example.com/api/pdvs/42/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "AMARILLO"}'
+```
+
+---
+
+### POST /api/pdvs/incidencias/upload
+
+Uploads an evidence image for use in an incident report. The image must be sent as a Base64-encoded string (without the `data:<mime>;base64,` prefix). Returns a URL that can be passed to the incident creation endpoint.
+
+**Request body**
+
+<ParamField body="fileName" type="string" required>
+  Original file name (e.g. `foto_incidencia.jpg`). Special characters are sanitized.
+</ParamField>
+
+<ParamField body="mimeType" type="string" required>
+  MIME type of the image. Accepted values: `image/jpeg`, `image/png`, `image/webp`.
+</ParamField>
+
+<ParamField body="base64" type="string" required>
+  Base64-encoded image content. Do **not** include a `data:` prefix. Maximum decoded size: 5 MB.
+</ParamField>
+
+**Response — 201**
+
+<ResponseField name="fotoUrl" type="string">Absolute URL to the uploaded image, served from the `/uploads/incidencias/` path.</ResponseField>
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+```bash
+curl -X POST https://api.example.com/api/pdvs/incidencias/upload \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "fileName": "evidencia.jpg",
+    "mimeType": "image/jpeg",
+    "base64": "/9j/4AAQSkZJRgAB..."
+  }'
+```
+
+---
+
+### GET /api/pdvs/:pdvId/incidencias
+
+Lists all incidents for a given PDV, optionally filtered by status. Results are ordered newest first.
+
+**Path parameters**
+
+<ParamField path="pdvId" type="integer" required>
+  The PDV's numeric ID.
+</ParamField>
+
+**Query parameters**
+
+<ParamField query="estado" type="string">
+  Filter by incident status. One of `ABIERTA`, `EN_PROCESO`, or `CERRADA`. Omit to return all statuses.
+</ParamField>
+
+**Response**
+
+<ResponseField name="[]" type="array">
+  Array of incident objects.
+  <Expandable title="properties">
+    <ResponseField name="id" type="integer">Incident ID.</ResponseField>
+    <ResponseField name="descripcion" type="string">Description of the incident.</ResponseField>
+    <ResponseField name="ip_equipo" type="string">IP address of the affected device, if provided.</ResponseField>
+    <ResponseField name="foto_url" type="string">URL of the attached evidence image, if any.</ResponseField>
+    <ResponseField name="estado" type="string">Current incident status: `ABIERTA`, `EN_PROCESO`, or `CERRADA`.</ResponseField>
+    <ResponseField name="tecnico_nombre" type="string">First name of the reporting technician.</ResponseField>
+    <ResponseField name="tecnico_apellido" type="string">Last name of the reporting technician.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+    <ResponseField name="updated_at" type="string">ISO 8601 timestamp of last update.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/pdvs/42/incidencias?estado=ABIERTA" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### POST /api/pdvs/:pdvId/incidencias
+
+Creates a new incident for a PDV. The authenticated user is recorded as the reporter.
+
+<Note>
+  Creating an incident automatically sets the PDV's status to **ROJO**, regardless of its current status. To restore the status to `VERDE` or `AMARILLO`, use `PATCH /api/pdvs/:id/estado` after the issue is resolved.
+</Note>
+
+**Path parameters**
+
+<ParamField path="pdvId" type="integer" required>
+  The PDV's numeric ID.
+</ParamField>
+
+**Request body**
+
+<ParamField body="descripcion" type="string" required>
+  Human-readable description of the incident.
+</ParamField>
+
+<ParamField body="ipEquipo" type="string">
+  IP address of the affected device (optional).
+</ParamField>
+
+<ParamField body="fotoUrl" type="string">
+  URL returned by `POST /api/pdvs/incidencias/upload` (optional).
+</ParamField>
+
+**Response — 201**
+
+<ResponseField name="id" type="integer">ID of the newly created incident.</ResponseField>
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+```bash
+curl -X POST https://api.example.com/api/pdvs/42/incidencias \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "descripcion": "Impresora no responde a los comandos de impresión.",
+    "ipEquipo": "192.168.1.45",
+    "fotoUrl": "https://api.example.com/uploads/incidencias/foto.jpg"
+  }'
+```
+
+---
+
+### PATCH /api/pdvs/:pdvId/incidencias/:id/estado
+
+Updates the status of an existing incident. Accessible to all authenticated roles.
+
+**Path parameters**
+
+<ParamField path="pdvId" type="integer" required>
+  The PDV's numeric ID.
+</ParamField>
+
+<ParamField path="id" type="integer" required>
+  The incident's numeric ID.
+</ParamField>
+
+**Request body**
+
+<ParamField body="estado" type="string" required>
+  New incident status. One of `ABIERTA`, `EN_PROCESO`, or `CERRADA`.
+</ParamField>
+
+**Response — 200**
+
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+```bash
+curl -X PATCH https://api.example.com/api/pdvs/42/incidencias/7/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "CERRADA"}'
+```

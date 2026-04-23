@@ -1,0 +1,142 @@
+---
+title: "Backend quickstart: Express + TypeORM + SQL Server"
+description: "Install dependencies, configure your SQL Server connection and environment variables, and run the Sistema Gestión TI backend API locally in under ten minutes."
+---
+
+The backend is a Node.js + Express API written in TypeScript, following a Domain-Driven Design (DDD) structure. It connects to SQL Server via TypeORM, issues JWT tokens for authentication, and exposes a full REST API with interactive Swagger documentation.
+
+<Steps>
+  <Step title="Check prerequisites">
+    Make sure the following are available on your machine before you start:
+
+    - **Node.js >= 18** — check with `node --version`
+    - **SQL Server 2019+** — running locally or on a reachable host
+    - The database schema script `sistema_gestion_ti_sqlserver.sql` executed against your SQL Server instance
+
+    <Warning>
+      The database schema must exist before you start the server. TypeORM connects to an existing database — it does not create tables on first run.
+    </Warning>
+  </Step>
+
+  <Step title="Install dependencies">
+    From the `backend-gestion-ti/` directory, install all Node.js packages:
+
+    <CodeGroup>
+      ```bash npm
+      npm install
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Configure environment variables">
+    Copy the example environment file and fill in your values:
+
+    ```bash
+    cp .env.example .env
+    ```
+
+    Open `.env` and set at minimum the database credentials, JWT secret, and LDAP connection:
+
+    ```bash
+    # ── Database (SQL Server) ─────────────────────────────────────
+    DB_HOST=localhost
+    DB_PORT=1433
+    DB_USERNAME=sa
+    DB_PASSWORD=TuPassword123!
+    DB_NAME=SistemaGestionTI
+    DB_ENCRYPT=false
+    DB_TRUST_SERVER_CERTIFICATE=true
+
+    # ── JWT ───────────────────────────────────────────────────────
+    JWT_SECRET=cambia_este_secreto_en_produccion_min32chars
+    JWT_EXPIRES_IN=8h
+
+    # ── Server ────────────────────────────────────────────────────
+    PORT=3000
+    NODE_ENV=development
+
+    # ── Email (Nodemailer) ────────────────────────────────────────
+    MAIL_HOST=smtp.gmail.com
+    MAIL_PORT=587
+    MAIL_USER=tu_correo@gmail.com
+    MAIL_PASS=tu_app_password
+    MAIL_FROM=Sistema GestionTI <tu_correo@gmail.com>
+    MAIL_COMPRAS=compras@corporacionfc.com
+
+    # ── LDAP / Active Directory ───────────────────────────────────
+    LDAP_URL=ldap://tu-servidor-ad.farmcorp.com:389
+    LDAP_BASE_OU=OU=Usuarios,DC=farmcorp,DC=local
+    LDAP_SERVICE_DN=CN=SVC_Sistema,OU=ServiceAccounts,DC=farmcorp,DC=local
+    LDAP_SERVICE_PASS=TuContraseñaSegura123!
+    ```
+
+    <Note>
+      `JWT_SECRET` must be at least 32 characters long. A shorter secret will cause token signing to fail at startup.
+    </Note>
+
+    <Warning>
+      LDAP is required for authentication. The system does not support password-based login against the database — all logins are validated through your Active Directory server.
+    </Warning>
+  </Step>
+
+  <Step title="Start the development server">
+    Run the server with live reload using `tsx watch`:
+
+    ```bash
+    npm run dev
+    ```
+
+    When the server is ready you will see output confirming it is listening:
+
+    - API server: `http://localhost:3000`
+    - Swagger UI: `http://localhost:3000/api/docs`
+
+    Open `http://localhost:3000/api/docs` in your browser to explore all available endpoints interactively.
+  </Step>
+
+  <Step title="Verify the server is running">
+    Send a request to the health check endpoint to confirm the server is up:
+
+    ```bash
+    curl http://localhost:3000/health
+    ```
+
+    A successful response confirms the server and database connection are working.
+  </Step>
+</Steps>
+
+## Build for production
+
+When you are ready to deploy, compile the TypeScript source and start the compiled output:
+
+```bash
+npm run build && npm start
+```
+
+`npm run build` runs `tsc` and outputs compiled JavaScript to `dist/`. `npm start` then runs `node dist/index.js`.
+
+## Project structure overview
+
+The backend follows Domain-Driven Design with one bounded context per business domain:
+
+```
+src/
+├── index.ts                      ← Entry point
+├── contexts/
+│   ├── identity/                 ← Login, JWT, account lockout
+│   ├── usuarios/                 ← Technicians, architects, stand-ins
+│   ├── pdvs/                     ← Sales points and incidents
+│   ├── pedidos/                  ← Purchase requests and approvals
+│   ├── activos/                  ← IT assets and reassignment history
+│   └── notificaciones/           ← Internal notifications
+└── shared/
+    ├── domain/                   ← BaseEntity, Result<T>, pagination
+    └── infrastructure/
+        ├── database/             ← TypeORM DataSource
+        ├── middleware/           ← authMiddleware, requireRole, errorHandler
+        └── config/
+```
+
+<Tip>
+  The Swagger UI at `/api/docs` is the fastest way to explore and test endpoints. All routes include JSDoc annotations that Swagger renders automatically.
+</Tip>

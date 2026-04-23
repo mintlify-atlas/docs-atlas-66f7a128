@@ -1,0 +1,348 @@
+---
+title: 'Pedidos API: create, approve, and advance requests'
+description: 'Complete API reference for creating, reviewing, approving, and advancing purchase requests through the multi-stage approval workflow in Sistema Gestión TI.'
+---
+
+The Pedidos API manages the full lifecycle of IT purchase requests — from creation by a field technician, through dual-layer approval by the Arquitecto and Admin TI, to physical delivery and final sign-off. Every route requires authentication; results are filtered by the caller's role. Pagination is supported on the list endpoint.
+
+---
+
+## Request states and valid transitions
+
+| State | Description | Who can set it |
+|-------|-------------|----------------|
+| `PENDIENTE` | Newly created; awaiting Arquitecto review | System (on creation) |
+| `EN_REVISION` | Arquitecto approved; awaiting Admin TI decision | System (after Arquitecto approves) |
+| `APROBADO` | Admin TI approved; ready to purchase | System (after Admin TI approves) |
+| `RECHAZADO` | Rejected at any approval stage | Arquitecto or Admin TI |
+| `COMPRANDO` | Admin TI is sourcing the item | Admin TI |
+| `ENTREGADO` | Item delivered to technician | Admin TI |
+| `FINALIZADO` | Technician confirms receipt | Técnico de Campo |
+
+**Allowed state transitions**
+
+```
+PENDIENTE → EN_REVISION (Arquitecto approves)
+PENDIENTE → RECHAZADO   (Arquitecto rejects)
+EN_REVISION → APROBADO  (Admin TI approves)
+EN_REVISION → RECHAZADO (Admin TI rejects)
+APROBADO → COMPRANDO    (Admin TI)
+COMPRANDO → ENTREGADO   (Admin TI, requires fechaEntrega)
+ENTREGADO → FINALIZADO  (Técnico de Campo, requires archivoUrl)
+```
+
+---
+
+## Endpoints
+
+### GET /api/pedidos
+
+Returns a paginated list of purchase requests. Role determines which records are visible.
+
+**Role visibility**
+
+| Role | Records returned |
+|------|-----------------|
+| Técnico de Campo | Only the caller's own requests |
+| Arquitecto | Requests from their team's technicians |
+| Admin TI | All requests in the system |
+
+**Query parameters**
+
+<ParamField query="estado" type="string">
+  Filter by state name (e.g. `PENDIENTE`, `APROBADO`). Omit to return all states.
+</ParamField>
+
+<ParamField query="page" type="integer" default="1">
+  Page number (1-indexed).
+</ParamField>
+
+<ParamField query="limit" type="integer" default="20">
+  Number of records per page.
+</ParamField>
+
+**Response**
+
+<ResponseField name="data" type="array">
+  Array of pedido objects for the current page.
+  <Expandable title="properties">
+    <ResponseField name="pedido_id" type="integer">Unique request identifier.</ResponseField>
+    <ResponseField name="estado" type="string">Current state name.</ResponseField>
+    <ResponseField name="producto" type="string">Product name from catalog.</ResponseField>
+    <ResponseField name="cantidad" type="integer">Quantity requested.</ResponseField>
+    <ResponseField name="justificacion" type="string">Technician's justification text.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+    <ResponseField name="tecnico_nombre" type="string">Requesting technician's first name.</ResponseField>
+    <ResponseField name="tecnico_apellido" type="string">Requesting technician's last name.</ResponseField>
+    <ResponseField name="pdv_nombre" type="string">Name of the PDV the request is for.</ResponseField>
+    <ResponseField name="decision_arq" type="string">Arquitecto's decision ID, if recorded.</ResponseField>
+    <ResponseField name="decision_admin" type="string">Admin TI's decision ID, if recorded.</ResponseField>
+    <ResponseField name="codigo_activo" type="string">Asset code assigned by Admin TI on approval.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="total" type="integer">Total number of matching records across all pages.</ResponseField>
+<ResponseField name="page" type="integer">Current page number.</ResponseField>
+<ResponseField name="limit" type="integer">Page size used for this response.</ResponseField>
+<ResponseField name="totalPages" type="integer">Total number of pages.</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/pedidos?estado=PENDIENTE&page=1&limit=20" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### POST /api/pedidos
+
+Creates a single purchase request. Restricted to users with the **Técnico de Campo** role.
+
+<Warning>
+  The following business rules are enforced and return `400` on violation:
+
+  - **Working days only** — requests cannot be submitted on weekends or public holidays.
+  - **Catalog validation** — `producto` must exactly match an active entry in the product catalog (case-insensitive).
+  - **Active request limit** — a technician may not have more than **3** requests in an active (non-terminal) state simultaneously.
+</Warning>
+
+**Request body**
+
+<ParamField body="pdvId" type="integer" required>
+  ID of the PDV the request is being made for.
+</ParamField>
+
+<ParamField body="producto" type="string" required>
+  Product name. Must match an active catalog entry (case-insensitive).
+</ParamField>
+
+<ParamField body="cantidad" type="integer" required>
+  Quantity to request. Minimum: `1`.
+</ParamField>
+
+<ParamField body="justificacion" type="string" required>
+  Business justification. Minimum 20 characters.
+</ParamField>
+
+**Response — 201**
+
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+Additional fields from the created pedido record are merged into the response body.
+
+```bash
+curl -X POST https://api.example.com/api/pedidos \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "pdvId": 12,
+    "producto": "Mouse inalámbrico",
+    "cantidad": 2,
+    "justificacion": "Los equipos actuales tienen fallas en los botones y afectan la operación."
+  }'
+```
+
+---
+
+### POST /api/pedidos/crear-multiple
+
+Creates multiple purchase requests in a single call — one request per item in the `items` array. Restricted to **Técnico de Campo**.
+
+<Warning>
+  The same business rules apply as for `POST /api/pedidos`: working days only, catalog validation per item, and the 3-active-request limit applies to the cumulative total after creation.
+</Warning>
+
+**Request body**
+
+<ParamField body="pdvId" type="integer" required>
+  ID of the PDV for all items in this batch.
+</ParamField>
+
+<ParamField body="items" type="array" required>
+  One or more product line items.
+  <Expandable title="item properties">
+    <ParamField body="items[].producto" type="string" required>
+      Product name matching an active catalog entry.
+    </ParamField>
+    <ParamField body="items[].cantidad" type="integer" required>
+      Quantity. Minimum: `1`.
+    </ParamField>
+    <ParamField body="items[].justificacion" type="string" required>
+      Justification text. Minimum 20 characters.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+**Response — 201**
+
+<ResponseField name="message" type="string">Summary message indicating how many requests were created.</ResponseField>
+
+Additional result fields from the use case are merged into the response body.
+
+```bash
+curl -X POST https://api.example.com/api/pedidos/crear-multiple \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "pdvId": 12,
+    "items": [
+      {
+        "producto": "Teclado USB",
+        "cantidad": 1,
+        "justificacion": "El teclado actual tiene teclas pegadas que impiden el trabajo normal."
+      },
+      {
+        "producto": "Cable HDMI",
+        "cantidad": 2,
+        "justificacion": "Los cables actuales están dañados y no transmiten señal de video."
+      }
+    ]
+  }'
+```
+
+---
+
+### GET /api/pedidos/:id
+
+Returns full detail for a single purchase request, including its state history and product lines.
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The pedido's numeric ID.
+</ParamField>
+
+**Response**
+
+All top-level pedido fields are returned, plus:
+
+<ResponseField name="historial" type="array">
+  Ordered list of state transitions, from oldest to newest.
+  <Expandable title="properties">
+    <ResponseField name="estado" type="string">State name at this point in time.</ResponseField>
+    <ResponseField name="cambiado_por_rol" type="string">Role of the user who triggered the transition.</ResponseField>
+    <ResponseField name="usuario" type="string">First name of the user.</ResponseField>
+    <ResponseField name="apellido" type="string">Last name of the user.</ResponseField>
+    <ResponseField name="fecha" type="string">ISO 8601 timestamp of the transition.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="lineas" type="array">
+  Product lines associated with the request.
+  <Expandable title="properties">
+    <ResponseField name="producto" type="string">Product name.</ResponseField>
+    <ResponseField name="cantidad" type="integer">Quantity for this line.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+Returns `404` with `{ "message": "Pedido no encontrado." }` when the ID does not exist.
+
+```bash
+curl -X GET https://api.example.com/api/pedidos/55 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### POST /api/pedidos/:id/aprobar
+
+Records an approval or rejection decision. Only **Arquitecto** and **Admin TI** can call this endpoint; the system validates that the caller's role matches the expected approval stage.
+
+- **Arquitecto** acts when the pedido is in `PENDIENTE` state (first review).
+- **Admin TI** acts when the pedido is in `EN_REVISION` state (final approval).
+
+<Warning>
+  When Admin TI approves (`decision: "APROBADO"`), `codigoActivo` is **required**. Omitting it returns `400`.
+
+  When rejecting at any stage, `motivoRechazo` is required and must be at least 10 characters.
+</Warning>
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The pedido's numeric ID.
+</ParamField>
+
+**Request body**
+
+<ParamField body="decision" type="string" required>
+  Approval outcome: `APROBADO` or `RECHAZADO`.
+</ParamField>
+
+<ParamField body="motivoRechazo" type="string">
+  Rejection reason. Required when `decision` is `RECHAZADO`. Minimum 10 characters.
+</ParamField>
+
+<ParamField body="codigoActivo" type="string">
+  Asset code to assign to the approved item. Required when Admin TI sets `decision` to `APROBADO`.
+</ParamField>
+
+**Response — 200**
+
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+```bash
+# Arquitecto approves
+curl -X POST https://api.example.com/api/pedidos/55/aprobar \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "APROBADO"}'
+
+# Admin TI approves with asset code
+curl -X POST https://api.example.com/api/pedidos/55/aprobar \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "APROBADO", "codigoActivo": "ACT-2024-0087"}'
+```
+
+---
+
+### PATCH /api/pedidos/:id/estado
+
+Advances the pedido through the post-approval delivery states. Permitted roles depend on the target state.
+
+| Target state | Permitted role | Additional requirement |
+|--------------|---------------|------------------------|
+| `COMPRANDO` | Admin TI | — |
+| `ENTREGADO` | Admin TI | `fechaEntrega` required |
+| `FINALIZADO` | Técnico de Campo | `archivoUrl` required |
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The pedido's numeric ID.
+</ParamField>
+
+**Request body**
+
+<ParamField body="estado" type="string" required>
+  Target state. One of `COMPRANDO`, `ENTREGADO`, or `FINALIZADO`.
+</ParamField>
+
+<ParamField body="archivoUrl" type="string">
+  URL of the delivery receipt or signed document. Required when `estado` is `FINALIZADO`.
+</ParamField>
+
+<ParamField body="fechaEntrega" type="string">
+  ISO 8601 date-time of physical delivery. Required when `estado` is `ENTREGADO`.
+</ParamField>
+
+**Response — 200**
+
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+
+```bash
+# Admin TI marks as COMPRANDO
+curl -X PATCH https://api.example.com/api/pedidos/55/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "COMPRANDO"}'
+
+# Technician finalizes with delivery document
+curl -X PATCH https://api.example.com/api/pedidos/55/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "estado": "FINALIZADO",
+    "archivoUrl": "https://api.example.com/uploads/actas/acta-55.pdf"
+  }'
+```

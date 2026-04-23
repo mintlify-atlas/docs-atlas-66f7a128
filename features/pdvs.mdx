@@ -1,0 +1,139 @@
+---
+title: 'PDVs (Puntos de Venta): monitoring and incident management'
+description: 'Understand PDV statuses, how each role views sales points, how to register incidents with photo evidence, and how incidents move from open to closed.'
+---
+
+PDVs (Puntos de Venta) are the physical sales locations that technicians monitor and maintain. Each PDV has a health status that reflects its current operational condition. When something goes wrong at a sales point, technicians open an incident, which automatically flags the PDV as critical until the issue is resolved.
+
+## PDV status values
+
+| Status | Color | Meaning |
+|--------|-------|---------|
+| `VERDE` | Green | Operating normally — no active issues |
+| `AMARILLO` | Yellow | Warning — requires attention but still functional |
+| `ROJO` | Red | Critical — an open incident is blocking normal operation |
+
+When a new incident is reported on a PDV, the system automatically sets that PDV's status to `ROJO`. You must manually update the status back to `AMARILLO` or `VERDE` once the situation is resolved.
+
+## What you can see
+
+Access to PDVs is scoped by your role. Only the sales points relevant to your responsibilities are visible.
+
+<Tabs>
+  <Tab title="Técnico de Campo">
+    You see the PDVs currently assigned to you. If you are covering for another technician (stand-by/relevo), you also see that technician's PDVs for the duration of the coverage period.
+
+    ```bash
+    curl https://api.example.com/api/pdvs \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Tab>
+  <Tab title="Arquitecto">
+    You see all PDVs assigned to the technicians on your team. This gives you a team-wide operational overview without exposing PDVs managed by other Arquitectos.
+
+    ```bash
+    curl https://api.example.com/api/pdvs \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Tab>
+  <Tab title="Admin TI">
+    You see every PDV in the system regardless of assignment.
+
+    ```bash
+    curl https://api.example.com/api/pdvs \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Tab>
+</Tabs>
+
+## Reporting an incident
+
+<Steps>
+  <Step title="(Optional) Upload photo evidence">
+    If you have a photo of the issue, upload it first to get a URL you can reference in the incident.
+
+    Send a JSON body with the file encoded in base64 (do not include the `data:image/...;base64,` prefix):
+
+    ```bash
+    curl -X POST https://api.example.com/api/pdvs/incidencias/upload \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "fileName": "pantalla-apagada.jpg",
+        "mimeType": "image/jpeg",
+        "base64": "/9j/4AAQSkZJRgABAQAA..."
+      }'
+    ```
+
+    Accepted formats: `image/jpeg`, `image/png`, `image/webp`. Maximum size: **5 MB**.
+
+    The response returns a `fotoUrl` string you will use in the next step.
+  </Step>
+  <Step title="Open the incident">
+    POST to `/api/pdvs/{pdvId}/incidencias` with a description and any optional details. The PDV's status is automatically set to `ROJO`.
+
+    ```bash
+    curl -X POST https://api.example.com/api/pdvs/7/incidencias \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "descripcion": "Pantalla del terminal apagada y sin respuesta al teclado",
+        "ipEquipo": "192.168.1.45",
+        "fotoUrl": "https://api.example.com/uploads/incidencias/1714000000-uuid-pantalla-apagada.jpg.jpg"
+      }'
+    ```
+
+    The `descripcion` field is required. `ipEquipo` and `fotoUrl` are optional.
+  </Step>
+  <Step title="Update the incident as work progresses">
+    Change the incident state as you work through the issue:
+
+    ```bash
+    curl -X PATCH https://api.example.com/api/pdvs/7/incidencias/23/estado \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{ "estado": "EN_PROCESO" }'
+    ```
+  </Step>
+  <Step title="Close the incident">
+    Once resolved, set the state to `CERRADA`:
+
+    ```bash
+    curl -X PATCH https://api.example.com/api/pdvs/7/incidencias/23/estado \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{ "estado": "CERRADA" }'
+    ```
+
+    After closing, remember to update the PDV's own status back to `VERDE` or `AMARILLO` using `PATCH /api/pdvs/{id}/estado`.
+  </Step>
+</Steps>
+
+## Incident states
+
+| State | Description |
+|-------|-------------|
+| `ABIERTA` | Incident just reported; PDV is flagged ROJO |
+| `EN_PROCESO` | Technician is actively working on the issue |
+| `CERRADA` | Issue resolved; PDV status can be updated manually |
+
+## Filtering incidents
+
+You can filter the incident list for a PDV by state using the `estado` query parameter:
+
+```bash
+curl "https://api.example.com/api/pdvs/7/incidencias?estado=ABIERTA" \
+  -H "Authorization: Bearer <token>"
+```
+
+## API summary
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/pdvs` | List PDVs (scoped by role) |
+| `GET` | `/api/pdvs/:id` | Get a single PDV with technician info |
+| `PATCH` | `/api/pdvs/:id/estado` | Update PDV status (`VERDE`, `AMARILLO`, `ROJO`) |
+| `POST` | `/api/pdvs/incidencias/upload` | Upload base64 image evidence |
+| `GET` | `/api/pdvs/:pdvId/incidencias` | List incidents for a PDV |
+| `POST` | `/api/pdvs/:pdvId/incidencias` | Register a new incident |
+| `PATCH` | `/api/pdvs/:pdvId/incidencias/:id/estado` | Update incident state |

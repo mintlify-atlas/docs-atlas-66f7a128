@@ -1,0 +1,145 @@
+---
+title: 'Pedidos: requesting, reviewing, and delivering IT equipment'
+description: 'Create equipment purchase requests, move them through the Arquitecto and Admin TI approval stages, and close orders with a signed delivery document.'
+---
+
+Pedidos are purchase requests for IT equipment submitted by field technicians. Each request moves through a structured approval pipeline before physical delivery — Arquitecto reviews the need, Admin TI approves the purchase and assigns an asset code, and the technician closes the loop with a signed delivery document.
+
+## Who can create requests
+
+Only users with the **Técnico de Campo** role can submit pedidos. Each request is linked to a specific PDV from your assignment.
+
+<Note>
+  Requests can only be submitted on **working days**. The server validates the submission date and rejects requests made on weekends or holidays.
+</Note>
+
+## Request limits
+
+A technician may have a maximum of **3 active requests** at the same time. An active request is any pedido in `PENDIENTE` or `EN_REVISION` state. Attempting to create a fourth will be rejected until one of the existing requests is resolved.
+
+## Creating a request
+
+### Single product
+
+```bash
+curl -X POST https://api.example.com/api/pedidos \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "pdvId": 7,
+    "producto": "Monitor 24 pulgadas",
+    "cantidad": 1,
+    "justificacion": "El monitor actual tiene líneas horizontales y no se puede usar para atención al cliente"
+  }'
+```
+
+| Field | Type | Rules |
+|-------|------|-------|
+| `pdvId` | integer | ID of your assigned PDV |
+| `producto` | string | Must match an active item in the product catalog |
+| `cantidad` | integer | Minimum 1 |
+| `justificacion` | string | Minimum 20 characters |
+
+### Multiple products in one request
+
+Use `POST /api/pedidos/crear-multiple` to submit several products in a single call. The server creates one pedido per item, all linked to the same PDV.
+
+```bash
+curl -X POST https://api.example.com/api/pedidos/crear-multiple \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "pdvId": 7,
+    "items": [
+      {
+        "producto": "Teclado USB",
+        "cantidad": 2,
+        "justificacion": "Teclados con teclas pegadas después de derrame de líquido"
+      },
+      {
+        "producto": "Mouse USB",
+        "cantidad": 2,
+        "justificacion": "Mice defectuosos — doble clic espontáneo que afecta productividad"
+      }
+    ]
+  }'
+```
+
+## Approval workflow
+
+<Steps>
+  <Step title="Technician submits the request">
+    The pedido is created in `PENDIENTE` state and appears in the Arquitecto's queue for review.
+  </Step>
+  <Step title="Arquitecto reviews">
+    The Arquitecto approves or rejects the request. If rejected, a `motivoRechazo` of at least 10 characters is required.
+
+    - **Approved** → state moves to `EN_REVISION`
+    - **Rejected** → state becomes `RECHAZADO`
+
+    ```bash
+    curl -X POST https://api.example.com/api/pedidos/55/aprobar \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{ "decision": "APROBADO" }'
+    ```
+  </Step>
+  <Step title="Admin TI gives final approval">
+    Admin TI reviews the request in `EN_REVISION`. When approving, Admin TI must provide an `codigoActivo` (the asset code that will be assigned to the equipment).
+
+    - **Approved** → state moves to `APROBADO`
+    - **Rejected** → state becomes `RECHAZADO` (motivo required, min 10 chars)
+
+    ```bash
+    curl -X POST https://api.example.com/api/pedidos/55/aprobar \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "decision": "APROBADO",
+        "codigoActivo": "ACT-2024-0081"
+      }'
+    ```
+  </Step>
+  <Step title="Admin TI manages procurement">
+    Admin TI advances the pedido through the procurement stages:
+
+    - `APROBADO` → `COMPRANDO` (purchase order placed)
+    - `COMPRANDO` → `ENTREGADO` (equipment received; include `fechaEntrega`)
+  </Step>
+  <Step title="Technician closes the request">
+    Once the equipment is delivered, the technician uploads the signed delivery document (`acta firmada`) and marks the pedido as `FINALIZADO`.
+
+    ```bash
+    curl -X PATCH https://api.example.com/api/pedidos/55/estado \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "estado": "FINALIZADO",
+        "archivoUrl": "https://storage.example.com/actas/acta-55-firmada.pdf"
+      }'
+    ```
+  </Step>
+</Steps>
+
+## State reference
+
+| State | Transitioned by | Description |
+|-------|----------------|-------------|
+| `PENDIENTE` | System (on creation) | Awaiting Arquitecto review |
+| `EN_REVISION` | Arquitecto | Approved by Arquitecto; awaiting Admin TI |
+| `APROBADO` | Admin TI | Purchase authorized with asset code |
+| `COMPRANDO` | Admin TI | Procurement in progress |
+| `ENTREGADO` | Admin TI | Equipment delivered to PDV |
+| `FINALIZADO` | Técnico de Campo | Technician confirmed receipt with signed acta |
+| `RECHAZADO` | Arquitecto or Admin TI | Request denied; motivo recorded |
+
+## API summary
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/pedidos` | List pedidos (scoped by role) |
+| `POST` | `/api/pedidos` | Create a single-product request |
+| `POST` | `/api/pedidos/crear-multiple` | Create a multi-product request |
+| `GET` | `/api/pedidos/:id` | Get pedido detail with state history |
+| `POST` | `/api/pedidos/:id/aprobar` | Approve or reject (Arquitecto / Admin TI) |
+| `PATCH` | `/api/pedidos/:id/estado` | Advance state through procurement stages |

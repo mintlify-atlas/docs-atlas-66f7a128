@@ -1,0 +1,133 @@
+---
+title: 'Usuarios: roles, user management, and the stand-by system'
+description: 'Create and manage users with the correct role and Arquitecto assignment, control account states, and activate the stand-by relief system for technicians.'
+---
+
+The users module lets Admin TI create accounts, assign roles and teams, and manage the stand-by (relevo) system that ensures PDV coverage when a technician is unavailable. Arquitectos can also view the list of technicians on their team.
+
+## Roles
+
+Three roles exist in the system. The `rolId` value is used when creating or updating users via the API.
+
+| rolId | Role name | Description |
+|-------|-----------|-------------|
+| `1` | Admin TI | Full system access — manages users, assets, and reports |
+| `2` | Arquitecto | Team lead — reviews purchase requests and monitors team PDVs |
+| `3` | Técnico de Campo | Field technician — submits requests, manages PDVs and incidents |
+
+<Note>
+  Every technician (`rolId=3`) should have an `arquitectoId` assigned. On **update** (`PATCH /api/usuarios/:id`), setting a technician's role without an `arquitectoId` returns a validation error. On **create**, the field is optional but should be provided so the technician is properly supervised from the start.
+</Note>
+
+## Email requirement
+
+All accounts must use a `@farmcorp.com.ec` email address. Any other domain is rejected at creation time.
+
+## Creating a user
+
+Only Admin TI can create accounts.
+
+```bash
+curl -X POST https://api.example.com/api/usuarios \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "María",
+    "apellido": "Torres",
+    "email": "m.torres@farmcorp.com.ec",
+    "password": "SecurePass99!",
+    "rolId": 3,
+    "arquitectoId": 5
+  }'
+```
+
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `nombre` | string | Yes | First name |
+| `apellido` | string | Yes | Last name |
+| `email` | string | Yes | Must be `@farmcorp.com.ec` |
+| `password` | string | Yes | Minimum 8 characters |
+| `rolId` | integer | Yes | 1, 2, or 3 |
+| `arquitectoId` | integer | Required for `rolId=3` | The supervising Arquitecto |
+
+After creation, you can assign the technician to a PDV by patching the user with a `pdvId`.
+
+## User states
+
+Accounts are either `ACTIVO` or `INACTIVO`. Admin TI can toggle the state at any time:
+
+```bash
+curl -X PATCH https://api.example.com/api/usuarios/34/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "estado": "INACTIVO" }'
+```
+
+Inactive users cannot log in.
+
+## Viewing a team (Arquitecto)
+
+Arquitectos retrieve their team list with:
+
+```bash
+curl https://api.example.com/api/usuarios/mis-tecnicos \
+  -H "Authorization: Bearer <token>"
+```
+
+The response lists each technician's name, email, account state, and last access timestamp.
+
+## Stand-by and relief system
+
+When a technician needs to go on leave or is temporarily unavailable, they activate stand-by mode. Admin TI then assigns another technician to cover their PDVs. The covering technician automatically gains visibility into the absent technician's PDVs for the duration of the relevo.
+
+<Steps>
+  <Step title="Technician activates stand-by">
+    The technician posts a reason to signal they need coverage:
+
+    ```bash
+    curl -X POST https://api.example.com/api/usuarios/relevo/activar \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{ "motivo": "Licencia médica — procedimiento programado" }'
+    ```
+
+    The system creates a relevo record in a pending state.
+  </Step>
+  <Step title="Admin TI assigns the relief technician">
+    Admin TI receives the stand-by request and assigns another technician to cover. `relevOId` is the ID of the relevo record returned in the previous step; `tecnicoBId` is the ID of the covering technician.
+
+    ```bash
+    curl -X PATCH https://api.example.com/api/usuarios/relevo/12/asignar \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{ "tecnicoBId": 38 }'
+    ```
+
+    Once assigned, the covering technician sees the absent technician's PDVs in their own PDV list.
+  </Step>
+  <Step title="Technician deactivates stand-by when returning">
+    When the technician returns, they deactivate their stand-by. The relevo ends and the covering technician's access to the borrowed PDVs is removed.
+
+    ```bash
+    curl -X POST https://api.example.com/api/usuarios/relevo/desactivar \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  A technician can only have one active stand-by at a time. Attempting to activate a second one while the first is still open returns a `400` error.
+</Warning>
+
+## API summary
+
+| Method | Endpoint | Role | Description |
+|--------|----------|------|-------------|
+| `GET` | `/api/usuarios` | Admin TI | List all users (paginated, filterable by role) |
+| `POST` | `/api/usuarios` | Admin TI | Create a new user |
+| `PATCH` | `/api/usuarios/:id` | Admin TI | Update role, Arquitecto, or PDV assignment |
+| `PATCH` | `/api/usuarios/:id/estado` | Admin TI | Activate or deactivate an account |
+| `GET` | `/api/usuarios/mis-tecnicos` | Arquitecto | List technicians on your team |
+| `POST` | `/api/usuarios/relevo/activar` | Técnico | Activate stand-by mode |
+| `POST` | `/api/usuarios/relevo/desactivar` | Técnico | Deactivate stand-by mode |
+| `PATCH` | `/api/usuarios/relevo/:relevOId/asignar` | Admin TI | Assign a relief technician |

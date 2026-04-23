@@ -1,0 +1,103 @@
+---
+title: "SQL Server setup and schema for Sistema Gestión TI"
+description: "How to create the SistemaGestionTI database, run the init script, configure the TypeORM connection, and understand the schema tables."
+---
+
+Sistema Gestión TI uses SQL Server as its data store, with TypeORM managing the connection and entity mapping. The schema is provisioned entirely by a single SQL script — you do not need to run migrations to create tables from scratch.
+
+<Note>
+  SQL Server 2019 or later is required. The backend has not been tested against SQL Server 2017 or earlier.
+</Note>
+
+## Setup
+
+<Steps>
+  <Step title="Install and start SQL Server">
+    Install SQL Server 2019+ on your host or run it as a Docker container:
+
+    ```bash
+    docker run -e "ACCEPT_EULA=Y" -e "SA_PASSWORD=YourPassword123!" \
+      -p 1433:1433 \
+      mcr.microsoft.com/mssql/server:2022-latest
+    ```
+
+    Confirm the server is reachable on port `1433` before continuing.
+  </Step>
+
+  <Step title="Run the init script">
+    Execute `sistema_gestion_ti_sqlserver.sql` against your SQL Server instance. This script creates the `SistemaGestionTI` database and all tables:
+
+    ```bash
+    sqlcmd -S localhost -U sa -P "YourPassword123!" \
+      -i sistema_gestion_ti_sqlserver.sql
+    ```
+
+    You can also run the script from SQL Server Management Studio (SSMS) or Azure Data Studio.
+  </Step>
+
+  <Step title="Configure .env">
+    Set the database connection variables in your `.env` file:
+
+    ```env
+    # SQL Server connection
+    DB_HOST=localhost
+    DB_PORT=1433
+    DB_USERNAME=sa
+    DB_PASSWORD=YourPassword123!
+    DB_NAME=SistemaGestionTI
+
+    # Set to false if your server has a CA-signed certificate
+    DB_ENCRYPT=false
+    DB_TRUST_SERVER_CERTIFICATE=true
+    ```
+
+    `DB_TRUST_SERVER_CERTIFICATE=true` is typically needed for local SQL Server instances running with a self-signed certificate.
+  </Step>
+
+  <Step title="Verify the connection">
+    Start the development server and check for a successful connection message:
+
+    ```bash
+    npm run dev
+    ```
+
+    The console should print a confirmation that TypeORM has connected to the data source. If you see a connection error, double-check `DB_HOST`, `DB_PORT`, `DB_USERNAME`, and `DB_PASSWORD`.
+  </Step>
+
+  <Step title="Run migrations (optional)">
+    If you modify a TypeORM entity and want to generate a migration for the change:
+
+    ```bash
+    # Generate a new migration file from entity changes
+    npm run migration:generate
+
+    # Apply pending migrations
+    npm run migration:run
+    ```
+
+    For initial setup, migrations are not needed — the SQL init script already creates all tables.
+  </Step>
+</Steps>
+
+## Schema overview
+
+The SQL init script creates the following tables:
+
+| Domain | Tables |
+|---|---|
+| **Identity** | `usuarios`, `cat_roles`, `cat_estados_usuario` |
+| **PDVs** | `pdvs`, `cat_estados_pdv`, `asignaciones_pdv` |
+| **Purchase requests** | `pedidos`, `cat_estados_pedido`, `aprobaciones_pedido`, `lineas_pedido`, `actas_entrega` |
+| **Assets** | `activos`, `historial_activos` |
+| **Incidents** | `incidencias`, `cat_estados_incidencia` |
+| **Notifications** | `notificaciones`, `cat_tipos_notificacion` |
+| **Relief assignments** | `relevos`, `cat_estados_relevo` |
+| **Product catalog** | `catalogo_productos` |
+| **Access control** | `config_permisos_modulo` |
+| **Approval workflow** | `cat_etapas_aprobacion`, `cat_decisiones_aprobacion` |
+
+Tables prefixed with `cat_` are lookup/catalog tables that store enumerated states and types. The `historial_activos` table is append-only — the API has no DELETE endpoint for asset history records.
+
+## TypeORM configuration
+
+The `DataSource` is configured in `src/shared/infrastructure/database/data-source.ts` and reads all connection parameters from the environment variables listed above. No additional TypeORM configuration file is required.

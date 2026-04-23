@@ -1,0 +1,90 @@
+---
+title: 'Authentication and session management in Sistema TI'
+description: 'Learn how to log in with your Farmcorp account, obtain a JWT token, and include it in every API request to access protected resources.'
+---
+
+All users authenticate with their corporate email and password. A successful login returns a short-lived JWT that you include as a Bearer token on every subsequent request. The `/api/auth/me` endpoint lets you verify the token and retrieve your current profile at any time.
+
+## Requirements
+
+- A valid `@farmcorp.com.ec` email address
+- An account created by an Admin TI
+- Network access to the backend API
+
+## Logging in
+
+<Steps>
+  <Step title="Send your credentials">
+    POST your email and password to `/api/auth/login`. No authorization header is needed for this endpoint.
+
+    ```bash
+    curl -X POST https://api.example.com/api/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "tecnico@farmcorp.com.ec",
+        "password": "YourPassword123!"
+      }'
+    ```
+  </Step>
+  <Step title="Receive the token and user profile">
+    On success, the API responds with your JWT and basic profile information:
+
+    ```json
+    {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      "usuario": {
+        "id": 42,
+        "nombre": "Carlos",
+        "apellido": "Mendoza",
+        "email": "tecnico@farmcorp.com.ec",
+        "rol": "Técnico de Campo"
+      }
+    }
+    ```
+
+    Store the `token` value — you will need it for every protected request.
+  </Step>
+  <Step title="Attach the token to protected requests">
+    Include the token in the `Authorization` header using the `Bearer` scheme:
+
+    ```bash
+    curl https://api.example.com/api/auth/me \
+      -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+    ```
+
+    The `/api/auth/me` response includes your user ID, name, role, and the ID of your currently assigned PDV (`pdvId`):
+
+    ```json
+    {
+      "id": 42,
+      "nombre": "Carlos",
+      "apellido": "Mendoza",
+      "email": "tecnico@farmcorp.com.ec",
+      "rol": "Técnico de Campo",
+      "pdvId": 7
+    }
+    ```
+  </Step>
+</Steps>
+
+## Account lockout
+
+<Warning>
+  After **5 consecutive failed login attempts**, your account is locked for **15 minutes**. The API returns `401` with a message indicating the lockout. Wait for the cooldown period to expire before trying again — contact Admin TI if you need immediate access.
+</Warning>
+
+## Email domain requirement
+
+Every account in the system must use a `@farmcorp.com.ec` address. Attempts to log in with any other domain are rejected at the validation layer before reaching the authentication logic.
+
+## LDAP / Active Directory
+
+Sistema Gestión TI authenticates exclusively through LDAP/Active Directory — the server does not accept local database passwords. Your Active Directory credentials are validated on every login, and your display name is pulled from the directory. The backend must have a valid LDAP configuration to start at all; if LDAP variables are missing, the server refuses to run. See [LDAP setup](/configuration/ldap) for how to configure the service account and connection URL.
+
+## API summary
+
+| Method | Endpoint | Auth required | Description |
+|--------|----------|---------------|-------------|
+| `POST` | `/api/auth/login` | No | Authenticate and receive a token |
+| `GET` | `/api/auth/me` | Yes | Get current user profile and assigned PDV |
+| `GET` | `/api/auth/ldap/status` | No | Check whether LDAP is configured |

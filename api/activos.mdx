@@ -1,0 +1,138 @@
+---
+title: 'Activos Endpoints: IT Asset Tracking & Reassignment'
+description: 'API reference for querying IT assets, viewing append-only reassignment history, and reassigning assets to a new technician and PDV — Admin TI access only.'
+---
+
+The Activos API provides Admin TI users with full visibility into IT assets registered in the system: which technician holds each asset, which PDV it is located at, and the complete chain of reassignments over time. All three endpoints are restricted to the **Admin TI** role. Requests must include a valid JWT in the `Authorization: Bearer <token>` header.
+
+---
+
+## Endpoints
+
+### GET /api/activos
+
+Returns a list of all IT assets, with optional filters to narrow results by technician, PDV, or asset code.
+
+**Query parameters**
+
+<ParamField query="tecnicoId" type="integer">
+  Filter assets by the ID of their current responsible technician.
+</ParamField>
+
+<ParamField query="pdvId" type="integer">
+  Filter assets by the ID of their current PDV location.
+</ParamField>
+
+<ParamField query="codigo" type="string">
+  Partial match on the asset code field (SQL `LIKE` search). For example, `ACT-2024` returns all 2024-coded assets.
+</ParamField>
+
+**Response**
+
+<ResponseField name="[]" type="array">
+  Array of asset objects ordered by asset code.
+  <Expandable title="properties">
+    <ResponseField name="id" type="integer">Unique asset identifier.</ResponseField>
+    <ResponseField name="codigo" type="string">Asset code (e.g. `ACT-2024-0087`).</ResponseField>
+    <ResponseField name="descripcion" type="string">Asset description.</ResponseField>
+    <ResponseField name="responsable_inicial" type="string">First name of the technician who originally received the asset.</ResponseField>
+    <ResponseField name="responsable_inicial_ap" type="string">Last name of the original responsible technician.</ResponseField>
+    <ResponseField name="responsable_actual" type="string">First name of the current responsible technician.</ResponseField>
+    <ResponseField name="responsable_actual_ap" type="string">Last name of the current responsible technician.</ResponseField>
+    <ResponseField name="pdv_actual" type="string">Name of the PDV where the asset is currently located.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 timestamp of asset registration.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://api.example.com/api/activos?codigo=ACT-2024" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /api/activos/:id
+
+Returns full detail for a single asset plus its complete reassignment history.
+
+<Note>
+  The `historial` array is **append-only**: reassignment events are never modified or deleted. This provides a tamper-evident audit trail for every asset in the system.
+</Note>
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The asset's numeric ID.
+</ParamField>
+
+**Response**
+
+Top-level asset fields are identical to those returned by `GET /api/activos`, plus:
+
+<ResponseField name="historial" type="array">
+  Ordered list of reassignment events, from oldest to newest.
+  <Expandable title="properties">
+    <ResponseField name="fecha" type="string">ISO 8601 timestamp of the reassignment.</ResponseField>
+    <ResponseField name="motivo" type="string">Reason provided by the admin at the time of reassignment.</ResponseField>
+    <ResponseField name="admin" type="string">First name of the Admin TI who performed the reassignment.</ResponseField>
+    <ResponseField name="admin_ap" type="string">Last name of the Admin TI who performed the reassignment.</ResponseField>
+    <ResponseField name="tecnico_anterior" type="string">First name of the technician who previously held the asset.</ResponseField>
+    <ResponseField name="tecnico_anterior_ap" type="string">Last name of the previous technician.</ResponseField>
+    <ResponseField name="tecnico_nuevo" type="string">First name of the technician the asset was reassigned to.</ResponseField>
+    <ResponseField name="tecnico_nuevo_ap" type="string">Last name of the new technician.</ResponseField>
+    <ResponseField name="pdv_anterior" type="string">Name of the PDV where the asset was located before reassignment.</ResponseField>
+    <ResponseField name="pdv_nuevo" type="string">Name of the PDV the asset was moved to.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+Returns `404` with `{ "message": "Activo no encontrado." }` when the ID does not exist.
+
+```bash
+curl -X GET https://api.example.com/api/activos/19 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### POST /api/activos/:id/reasignar
+
+Reassigns an asset to a different technician and/or PDV. A new entry is appended to `historial_activos` recording the change, the previous holder, and the reason.
+
+**Path parameters**
+
+<ParamField path="id" type="integer" required>
+  The asset's numeric ID.
+</ParamField>
+
+**Request body**
+
+<ParamField body="nuevoTecnicoId" type="integer" required>
+  ID of the technician who will become the new responsible party.
+</ParamField>
+
+<ParamField body="nuevoPdvId" type="integer" required>
+  ID of the PDV where the asset will be located after reassignment.
+</ParamField>
+
+<ParamField body="motivo" type="string" required>
+  Human-readable reason for the reassignment (e.g. personnel transfer, equipment rotation).
+</ParamField>
+
+**Response — 200**
+
+<ResponseField name="message" type="string">Confirmation message: `"Activo reasignado correctamente."`</ResponseField>
+
+**Response — 400**
+
+Returned when validation or a business rule fails (e.g. technician or PDV does not exist). The response body contains `{ "message": "<error detail>" }`.
+
+```bash
+curl -X POST https://api.example.com/api/activos/19/reasignar \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nuevoTecnicoId": 8,
+    "nuevoPdvId": 3,
+    "motivo": "Traslado de técnico a nueva sucursal por reorganización de zona."
+  }'
+```

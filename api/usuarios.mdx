@@ -1,0 +1,483 @@
+---
+title: 'User Management API Reference — Sistema Gestión TI'
+description: 'Full reference for creating, updating, listing, and toggling Sistema Gestión TI users, plus technician relief (relevo) activation and assignment endpoints.'
+---
+
+The usuarios API manages all user accounts in the sistema: creating and editing profiles, assigning roles and PDV locations, toggling account status, and coordinating technician reliefs (relevos). Every endpoint under `/api/usuarios` requires a valid `Authorization: Bearer <token>` header. Most write operations are restricted to the **Admin TI** role.
+
+<Note>
+  All endpoints in this section require authentication. Include `Authorization: Bearer <token>` in every request. See [Authentication](/api/auth) for how to obtain a token.
+</Note>
+
+---
+
+## Endpoint summary
+
+| Method | Path | Required role |
+|--------|------|---------------|
+| GET | `/api/usuarios` | Admin TI |
+| POST | `/api/usuarios` | Admin TI |
+| PATCH | `/api/usuarios/:id` | Admin TI |
+| PATCH | `/api/usuarios/:id/estado` | Admin TI |
+| GET | `/api/usuarios/mis-tecnicos` | Arquitecto |
+| POST | `/api/usuarios/relevo/activar` | Any authenticated role |
+| POST | `/api/usuarios/relevo/desactivar` | Any authenticated role |
+| PATCH | `/api/usuarios/relevo/:relevOId/asignar` | Admin TI |
+
+---
+
+## GET /api/usuarios
+
+Returns a paginated list of all users. Supports filtering by role name. Requires the `usuarios` module access permission, which is granted to the **Admin TI** role.
+
+### Query parameters
+
+<ParamField query="rol" type="string">
+  Filter results to users whose role name matches this value exactly (e.g., `Técnico de Campo`, `Arquitecto`).
+</ParamField>
+
+<ParamField query="page" type="integer" default="1">
+  Page number to retrieve. Starts at `1`.
+</ParamField>
+
+<ParamField query="limit" type="integer" default="20">
+  Number of records per page.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="data" type="object[]">
+  Array of user records for the current page.
+  <Expandable title="User object properties">
+    <ResponseField name="id" type="integer">
+      Unique user identifier.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      First name.
+    </ResponseField>
+    <ResponseField name="apellido" type="string">
+      Last name.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Corporate email address.
+    </ResponseField>
+    <ResponseField name="rol" type="string">
+      Role name from `cat_roles`.
+    </ResponseField>
+    <ResponseField name="estado" type="string">
+      Account status from `cat_estados_usuario` (e.g., `ACTIVO`, `INACTIVO`).
+    </ResponseField>
+    <ResponseField name="arquitecto_id" type="integer | null">
+      ID of the supervising Arquitecto, if applicable.
+    </ResponseField>
+    <ResponseField name="arquitecto_nombre" type="string | null">
+      First name of the supervising Arquitecto.
+    </ResponseField>
+    <ResponseField name="arquitecto_apellido" type="string | null">
+      Last name of the supervising Arquitecto.
+    </ResponseField>
+    <ResponseField name="pdv_id" type="integer | null">
+      ID of the currently active PDV assignment.
+    </ResponseField>
+    <ResponseField name="pdv_nombre" type="string | null">
+      Name of the currently active PDV.
+    </ResponseField>
+    <ResponseField name="ultimo_acceso" type="string | null">
+      ISO 8601 timestamp of the user's most recent login.
+    </ResponseField>
+    <ResponseField name="created_at" type="string">
+      ISO 8601 timestamp of account creation.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="total" type="integer">
+  Total number of records matching the query (across all pages).
+</ResponseField>
+
+<ResponseField name="page" type="integer">
+  Current page number.
+</ResponseField>
+
+<ResponseField name="limit" type="integer">
+  Records per page used for this response.
+</ResponseField>
+
+<ResponseField name="totalPages" type="integer">
+  Total number of pages given the current `limit`.
+</ResponseField>
+
+### Example
+
+```bash
+curl "https://api.example.com/api/usuarios?rol=T%C3%A9cnico%20de%20Campo&page=1&limit=5" \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+{
+  "data": [
+    {
+      "id": 12,
+      "nombre": "María",
+      "apellido": "García",
+      "email": "mgarcia@farmcorp.com.ec",
+      "rol": "Técnico de Campo",
+      "estado": "ACTIVO",
+      "arquitecto_id": 5,
+      "arquitecto_nombre": "Carlos",
+      "arquitecto_apellido": "López",
+      "pdv_id": 3,
+      "pdv_nombre": "PDV Centro",
+      "ultimo_acceso": "2026-04-22T14:30:00.000Z",
+      "created_at": "2025-01-10T09:00:00.000Z"
+    }
+  ],
+  "total": 18,
+  "page": 1,
+  "limit": 5,
+  "totalPages": 4
+}
+```
+
+---
+
+## POST /api/usuarios
+
+Creates a new user account. The email is checked for uniqueness before insertion. Passwords are hashed with bcrypt (cost factor 12) before storage.
+
+<Note>
+  When creating a user with `rolId: 3` (Técnico de Campo), you must also provide `arquitectoId`. Without it, the user will be created without a supervisor — validation for this relationship is enforced on the `PATCH /:id` endpoint but not on creation.
+</Note>
+
+### Request body
+
+<ParamField body="nombre" type="string" required>
+  First name of the new user.
+</ParamField>
+
+<ParamField body="apellido" type="string" required>
+  Last name of the new user.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Corporate email address. Must be a valid email ending in `@farmcorp.com.ec`.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Account password. Minimum 8 characters.
+</ParamField>
+
+<ParamField body="rolId" type="integer" required>
+  Role to assign. Valid values: `1` (Admin TI), `2` (Arquitecto), `3` (Técnico de Campo).
+</ParamField>
+
+<ParamField body="arquitectoId" type="integer">
+  ID of the supervising Arquitecto. Required when `rolId` is `3`.
+</ParamField>
+
+### Response — 201
+
+<ResponseField name="id" type="integer">
+  The database-generated ID of the newly created user.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Confirmation message.
+</ResponseField>
+
+### Response — 409
+
+Returned when the provided email is already registered in the system.
+
+### Example
+
+```bash
+curl -X POST https://api.example.com/api/usuarios \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Ana",
+    "apellido": "Romero",
+    "email": "aromero@farmcorp.com.ec",
+    "password": "Secure1234",
+    "rolId": 3,
+    "arquitectoId": 5
+  }'
+```
+
+```json
+{
+  "id": 47,
+  "message": "Usuario creado exitosamente."
+}
+```
+
+---
+
+## PATCH /api/usuarios/:id
+
+Updates the role, supervising Arquitecto, and/or PDV assignment for an existing user. At least one field must be included in the request body. All changes are applied in a single database transaction.
+
+<Note>
+  PDV assignment (`pdvId`) is only valid when the user's final role is Técnico de Campo (`rolId: 3`). Sending `pdvId` for any other role returns a `400` error.
+</Note>
+
+When `pdvId` is provided:
+- Any existing open assignment for the user to a different PDV is closed.
+- Any existing open assignment from another user to the same PDV is also closed (one technician per PDV at a time).
+- If an assignment to this exact PDV was already closed today, it is reopened rather than duplicated.
+
+When the user's role changes away from `3`, or when `pdvId: null` is sent, all open PDV assignments for that user are closed.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the user to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="rolId" type="integer">
+  New role. Valid values: `1` (Admin TI), `2` (Arquitecto), `3` (Técnico de Campo).
+</ParamField>
+
+<ParamField body="arquitectoId" type="integer">
+  ID of the supervising Arquitecto. Required when the resulting role is `3`. Set to `null` to remove (only applicable when changing away from role `3`).
+</ParamField>
+
+<ParamField body="pdvId" type="integer">
+  ID of the PDV to assign. Only valid when role is `3`. Set to `null` to remove the active assignment.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="message" type="string">
+  Confirmation message.
+</ResponseField>
+
+### Response — 404
+
+Returned when the user ID is not found, or when `pdvId` references a PDV that does not exist.
+
+### Example
+
+```bash
+curl -X PATCH https://api.example.com/api/usuarios/12 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rolId": 3,
+    "arquitectoId": 5,
+    "pdvId": 8
+  }'
+```
+
+```json
+{
+  "message": "Usuario actualizado correctamente."
+}
+```
+
+---
+
+## PATCH /api/usuarios/:id/estado
+
+Activates or deactivates a user account. The status change is applied immediately.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the user to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="estado" type="string" required>
+  New account status. Accepted values: `"ACTIVO"` or `"INACTIVO"`.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="message" type="string">
+  Confirmation message indicating the new status.
+</ResponseField>
+
+### Example
+
+```bash
+curl -X PATCH https://api.example.com/api/usuarios/12/estado \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"estado": "INACTIVO"}'
+```
+
+```json
+{
+  "message": "Usuario inactivo correctamente."
+}
+```
+
+---
+
+## GET /api/usuarios/mis-tecnicos
+
+Returns all technicians assigned to the authenticated Arquitecto. Restricted to users with the **Arquitecto** role.
+
+### Response — 200
+
+An array of technician objects.
+
+<ResponseField name="id" type="integer">
+  Technician user ID.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  First name.
+</ResponseField>
+
+<ResponseField name="apellido" type="string">
+  Last name.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  Corporate email address.
+</ResponseField>
+
+<ResponseField name="estado" type="string">
+  Account status (`ACTIVO` or `INACTIVO`).
+</ResponseField>
+
+<ResponseField name="ultimo_acceso" type="string | null">
+  ISO 8601 timestamp of the technician's most recent login.
+</ResponseField>
+
+### Example
+
+```bash
+curl https://api.example.com/api/usuarios/mis-tecnicos \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+[
+  {
+    "id": 12,
+    "nombre": "María",
+    "apellido": "García",
+    "email": "mgarcia@farmcorp.com.ec",
+    "estado": "ACTIVO",
+    "ultimo_acceso": "2026-04-22T14:30:00.000Z"
+  }
+]
+```
+
+---
+
+## POST /api/usuarios/relevo/activar
+
+Activates a stand-by (relevo) request for the authenticated user. A relevo signals that the user needs a replacement technician. Available to all authenticated roles.
+
+### Request body
+
+<ParamField body="motivo" type="string" required>
+  Reason for requesting the stand-by. Stored with the relevo record.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="message" type="string">
+  Confirmation that the stand-by was activated.
+</ResponseField>
+
+Additional relevo detail fields are included alongside `message` (e.g., `id`, timestamps).
+
+### Response — 400
+
+Returned when the user already has an active stand-by open.
+
+### Example
+
+```bash
+curl -X POST https://api.example.com/api/usuarios/relevo/activar \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"motivo": "Cita médica"}'
+```
+
+```json
+{
+  "message": "Stand-by activado.",
+  "id": 9,
+  "tecnico_a_id": 12,
+  "fecha_inicio": "2026-04-23"
+}
+```
+
+---
+
+## POST /api/usuarios/relevo/desactivar
+
+Closes the currently active stand-by for the authenticated user. Available to all authenticated roles.
+
+### Request body
+
+No body required.
+
+### Response — 200
+
+<ResponseField name="message" type="string">
+  Confirmation that the stand-by was deactivated.
+</ResponseField>
+
+### Example
+
+```bash
+curl -X POST https://api.example.com/api/usuarios/relevo/desactivar \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+{
+  "message": "Stand-by desactivado."
+}
+```
+
+---
+
+## PATCH /api/usuarios/relevo/:relevOId/asignar
+
+Assigns a replacement technician (técnico B) to an open relevo. Restricted to the **Admin TI** role.
+
+### Path parameters
+
+<ParamField path="relevOId" type="integer" required>
+  ID of the relevo record to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="tecnicoBId" type="integer" required>
+  ID of the technician to assign as the replacement.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="message" type="string">
+  Confirmation that the replacement technician was assigned.
+</ResponseField>
+
+### Example
+
+```bash
+curl -X PATCH https://api.example.com/api/usuarios/relevo/9/asignar \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"tecnicoBId": 15}'
+```
+
+```json
+{
+  "message": "Técnico de relevo asignado."
+}
+```
